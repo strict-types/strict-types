@@ -28,9 +28,9 @@ mod common;
 
 use amplify::confined::small_vec;
 use strict_types::{
-    fname, tn, vname, IoError, LibBuilder, StrictDecode, StrictDeserialize, StrictDumb,
-    StrictEncode, StrictSerialize, StrictStruct, StrictSum, StrictTuple, StrictType, TranspileRef,
-    Ty, TypedWrite, Variant, LIB_EMBEDDED,
+    IoError, LIB_EMBEDDED, LibBuilder, StrictDecode, StrictDeserialize, StrictDumb, StrictEncode,
+    StrictSerialize, StrictStruct, StrictSum, StrictTuple, StrictType, TranspileRef, Ty,
+    TypedWrite, Variant, fname, tn, vname,
 };
 
 const TEST_LIB: &str = "TestLib";
@@ -136,7 +136,12 @@ fn skip_field() -> common::Result {
         must_camelize: 2,
         wrong_name: 3,
     };
-    assert_eq!(val.to_strict_serialized::<{ usize::MAX }>().unwrap().as_slice(), &[2]);
+    assert_eq!(
+        val.to_strict_serialized::<{ usize::MAX }>()
+            .unwrap()
+            .as_slice(),
+        &[2]
+    );
     let val = Struct {
         must_camelize: 2,
         wrong_name: 0,
@@ -160,7 +165,10 @@ fn rename_variant() -> common::Result {
         WrongName,
     }
 
-    assert_eq!(Enum::ALL_VARIANTS, &[(0, "mustCamelize"), (1, "correctName")]);
+    assert_eq!(Enum::ALL_VARIANTS, &[
+        (0, "mustCamelize"),
+        (1, "correctName")
+    ]);
 
     Ok(())
 }
@@ -207,7 +215,12 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     #[derive(Clone, PartialEq, Eq, Debug, Default)]
     #[derive(StrictType)]
     #[strict_type(lib = TEST_LIB)]
-    struct TupleMulti(#[strict_type(skip)] String, u8, #[strict_type(skip)] usize, u32);
+    struct TupleMulti(
+        #[strict_type(skip)] String,
+        u8,
+        #[strict_type(skip)] usize,
+        u32,
+    );
 
     #[derive(Clone, PartialEq, Eq, Debug, Default)]
     #[derive(StrictType)]
@@ -273,8 +286,10 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let Ty::Enum(mode_variants) = mode_ty else {
         panic!("expected Ty::Enum for Mode, got {mode_ty:?}");
     };
-    let mode_list: Vec<(u8, &str)> =
-        mode_variants.iter().map(|v| (v.tag, v.name.as_str())).collect();
+    let mode_list: Vec<(u8, &str)> = mode_variants
+        .iter()
+        .map(|v| (v.tag, v.name.as_str()))
+        .collect();
     assert_eq!(mode_list, vec![(1, "fast"), (2, "safe"), (5, "ultraSafe")]);
     assert_eq!(mode_ty.to_string(), "fast#1 | safe | ultraSafe#5\n");
 
@@ -297,9 +312,14 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let Ty::Struct(header_fields) = header_ty else {
         panic!("expected Ty::Struct for PacketHeader, got {header_ty:?}");
     };
-    let header_list: Vec<(&str, &TranspileRef)> =
-        header_fields.iter().map(|f| (f.name.as_str(), &f.ty)).collect();
-    assert_eq!(header_list, vec![("firstByte", &Ty::U8.into()), ("payloadLen", &Ty::U16.into())]);
+    let header_list: Vec<(&str, &TranspileRef)> = header_fields
+        .iter()
+        .map(|f| (f.name.as_str(), &f.ty))
+        .collect();
+    assert_eq!(header_list, vec![
+        ("firstByte", &Ty::U8.into()),
+        ("payloadLen", &Ty::U16.into())
+    ]);
     assert_eq!(header_ty.to_string(), "firstByte U8, payloadLen U16");
 
     // 5. Unit struct explicitly registers as unit `()`.
@@ -313,13 +333,23 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let Ty::Union(action_variants) = action_ty else {
         panic!("expected Ty::Union for Action, got {action_ty:?}");
     };
-    let action_tags: Vec<(u8, &str)> =
-        action_variants.keys().map(|v| (v.tag, v.name.as_str())).collect();
-    assert_eq!(action_tags, vec![(0x10, "ping"), (0x20, "rawPayload"), (0x30, "config")]);
-    assert_eq!(action_variants.get(&Variant::named(0x10, vname!("ping"))), Some(&Ty::UNIT.into()));
+    let action_tags: Vec<(u8, &str)> = action_variants
+        .keys()
+        .map(|v| (v.tag, v.name.as_str()))
+        .collect();
+    assert_eq!(action_tags, vec![
+        (0x10, "ping"),
+        (0x20, "rawPayload"),
+        (0x30, "config")
+    ]);
+    assert_eq!(
+        action_variants.get(&Variant::named(0x10, vname!("ping"))),
+        Some(&Ty::UNIT.into())
+    );
 
-    let raw_payload_ref =
-        action_variants.get(&Variant::named(0x20, vname!("rawPayload"))).expect("rawPayload");
+    let raw_payload_ref = action_variants
+        .get(&Variant::named(0x20, vname!("rawPayload")))
+        .expect("rawPayload");
     let TranspileRef::Embedded(raw_payload_ty) = raw_payload_ref else {
         panic!("expected inline tuple for rawPayload, got {raw_payload_ref:?}");
     };
@@ -331,15 +361,19 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
         TranspileRef::Named(tn!("TupleMulti")),
     ]);
 
-    let config_ref = action_variants.get(&Variant::named(0x30, vname!("config"))).expect("config");
+    let config_ref = action_variants
+        .get(&Variant::named(0x30, vname!("config")))
+        .expect("config");
     let TranspileRef::Embedded(config_ty) = config_ref else {
         panic!("expected inline struct for config, got {config_ref:?}");
     };
     let Ty::Struct(config_fields) = config_ty.as_ref() else {
         panic!("expected Ty::Struct for config, got {config_ty:?}");
     };
-    let config_list: Vec<(&str, &TranspileRef)> =
-        config_fields.iter().map(|f| (f.name.as_str(), &f.ty)).collect();
+    let config_list: Vec<(&str, &TranspileRef)> = config_fields
+        .iter()
+        .map(|f| (f.name.as_str(), &f.ty))
+        .collect();
     assert_eq!(config_list, vec![
         ("mode", &TranspileRef::Named(tn!("Mode"))),
         ("maxRetries", &Ty::U8.into()),
@@ -353,18 +387,35 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let Ty::Union(ordered_variants) = ordered_ty else {
         panic!("expected Ty::Union for Ordered, got {ordered_ty:?}");
     };
-    let ordered_tags: Vec<(u8, &str)> =
-        ordered_variants.keys().map(|v| (v.tag, v.name.as_str())).collect();
-    assert_eq!(ordered_tags, vec![(0, "first"), (1, "secondStep"), (2, "third")]);
-    let second_ref =
-        ordered_variants.get(&Variant::named(1, vname!("secondStep"))).expect("secondStep");
+    let ordered_tags: Vec<(u8, &str)> = ordered_variants
+        .keys()
+        .map(|v| (v.tag, v.name.as_str()))
+        .collect();
+    assert_eq!(ordered_tags, vec![
+        (0, "first"),
+        (1, "secondStep"),
+        (2, "third")
+    ]);
+    let second_ref = ordered_variants
+        .get(&Variant::named(1, vname!("secondStep")))
+        .expect("secondStep");
     assert_eq!(second_ref.to_string(), "flag U16");
 
     // 8. Full library compilation resolves all named references cleanly.
     let lib = sym.compile().unwrap();
-    for expected in ["Action", "Ordered", "Wrapper", "TupleMulti", "PacketHeader", "Mode", "Marker"]
-    {
-        assert!(lib.types.contains_key(&tn!(expected)), "missing compiled type {expected}");
+    for expected in [
+        "Action",
+        "Ordered",
+        "Wrapper",
+        "TupleMulti",
+        "PacketHeader",
+        "Mode",
+        "Marker",
+    ] {
+        assert!(
+            lib.types.contains_key(&tn!(expected)),
+            "missing compiled type {expected}"
+        );
     }
 
     // 9. Explicit `PhantomData` unit registration and `Box<T>` transparent name delegation.
@@ -400,7 +451,10 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let def_dumb = DefaultCrateAllFour::strict_dumb();
     assert_eq!(def_dumb, DefaultCrateAllFour { a: 0, b: 99 });
     let def_raw = def_dumb.to_strict_serialized::<16>().unwrap();
-    assert_eq!(DefaultCrateAllFour::from_strict_serialized::<16>(def_raw).unwrap(), def_dumb);
+    assert_eq!(
+        DefaultCrateAllFour::from_strict_serialized::<16>(def_raw).unwrap(),
+        def_dumb
+    );
 
     #[derive(Clone, PartialEq, Eq, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
@@ -417,7 +471,10 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let dumb = Coexist::strict_dumb();
     assert_eq!(dumb, Coexist { a: 0, b: 42 });
     let encoded = dumb.to_strict_serialized::<16>().unwrap();
-    assert_eq!(Coexist::from_strict_serialized::<16>(encoded).unwrap(), dumb);
+    assert_eq!(
+        Coexist::from_strict_serialized::<16>(encoded).unwrap(),
+        dumb
+    );
 
     Ok(())
 }

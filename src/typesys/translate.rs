@@ -31,8 +31,8 @@ use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, LibSubref};
 use crate::typesys::symbols::SymbolicSys;
 use crate::typesys::{SymTy, TypeFqn};
 use crate::{
-    CommitConsume, Dependency, LibName, LibRef, SemId, Translate, Ty, TypeLib, TypeName, TypeRef,
-    STRICT_TYPES_LIB,
+    CommitConsume, Dependency, LibName, LibRef, STRICT_TYPES_LIB, SemId, Translate, Ty, TypeLib,
+    TypeName, TypeRef,
 };
 
 /// Information about type semantic id and fully qualified name, if any.
@@ -104,8 +104,11 @@ impl SystemBuilder {
         let dependency = Dependency::from(&lib);
         self.pending_deps.remove(&dependency);
         self.imported_deps.insert(dependency);
-        self.pending_deps
-            .extend(lib.dependencies.into_iter().filter(|dep| !self.imported_deps.contains(dep)));
+        self.pending_deps.extend(
+            lib.dependencies
+                .into_iter()
+                .filter(|dep| !self.imported_deps.contains(dep)),
+        );
 
         for (ty_name, ty) in lib.types {
             let id = ty.sem_id_named(&ty_name);

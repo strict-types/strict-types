@@ -184,7 +184,11 @@ impl Translate<InlineRef2> for TranspileRef {
             TranspileRef::Embedded(_ty) => {
                 let mut path = builder.stack.clone();
                 let name = path.pop().unwrap_or_else(|| s!("<unnamed>"));
-                Err(CompileError::NestedInline(builder.top_name.clone(), path.join("."), name))
+                Err(CompileError::NestedInline(
+                    builder.top_name.clone(),
+                    path.join("."),
+                    name,
+                ))
             }
             TranspileRef::Named(name) => {
                 let id = builder.index.get(&name).ok_or(CompileError::Continue)?;

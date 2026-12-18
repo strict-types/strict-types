@@ -24,17 +24,19 @@
 use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
 
-use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use amplify::Bytes32;
+use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
 use sha2::{Digest, Sha256};
 
 use crate::ast::SemCommit;
-use crate::{CommitConsume, TypeSystem, STRICT_TYPES_LIB};
+use crate::{CommitConsume, STRICT_TYPES_LIB, TypeSystem};
 
 pub const TYPESYS_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:sys:v01";
 
-#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
+#[derive(
+    Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From
+)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]

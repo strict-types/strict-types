@@ -29,11 +29,11 @@ use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::num::{NonZeroU128, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU8};
+use core::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128};
 
 use amplify::ascii::{AsciiCharset, AsciiString};
 use amplify::confined::Confined;
-use amplify::num::{i1024, i256, i512, u1024, u24, u256, u40, u48, u512, u56};
+use amplify::num::{i256, i512, i1024, u24, u40, u48, u56, u256, u512, u1024};
 use amplify::{Array, Wrapper};
 
 use crate::{
@@ -253,7 +253,9 @@ impl<P: TypedParent> StructWriter<P> {
     #[inline]
     pub fn fields_count(&self) -> u8 {
         self.tuple_fields.unwrap_or_else(|| {
-            self.named_fields.map(|f| f.len() as u8).unwrap_or(self.cursor as u8)
+            self.named_fields
+                .map(|f| f.len() as u8)
+                .unwrap_or(self.cursor as u8)
         })
     }
 
@@ -296,7 +298,11 @@ impl<P: TypedParent> StructWriter<P> {
     #[inline]
     fn check_struct_complete(&self) {
         if let Some(fields) = self.named_fields {
-            assert_eq!(self.cursor, fields.len(), "not all fields were written for struct");
+            assert_eq!(
+                self.cursor,
+                fields.len(),
+                "not all fields were written for struct"
+            );
         } else {
             assert_ne!(self.cursor, 0, "struct does not have any fields written");
         }
@@ -323,7 +329,10 @@ impl<P: TypedParent> StructWriter<P> {
         if let Some(count) = self.tuple_fields
             && count > 0
         {
-            assert_eq!(self.cursor, count as usize, "not all fields were written for tuple");
+            assert_eq!(
+                self.cursor, count as usize,
+                "not all fields were written for tuple"
+            );
         }
     }
 }
@@ -333,7 +342,10 @@ impl<P: TypedParent> DefineStruct for StructWriter<P> {
 
     #[inline]
     fn define_field<T: StrictType + StrictDumb>(mut self, _field: FieldName) -> Self {
-        debug_assert!(self.tuple_fields.is_none(), "calling struct method on tuple");
+        debug_assert!(
+            self.tuple_fields.is_none(),
+            "calling struct method on tuple"
+        );
         self.cursor += 1;
         self
     }
@@ -350,8 +362,13 @@ impl<P: TypedParent> DefineTuple for StructWriter<P> {
 
     #[inline]
     fn define_field<T: StrictType + StrictDumb>(mut self) -> Self {
-        let count = self.tuple_fields.as_mut().expect("calling tuple method on struct");
-        *count = count.checked_add(1).expect("tuple cannot contain more than 255 fields");
+        let count = self
+            .tuple_fields
+            .as_mut()
+            .expect("calling tuple method on struct");
+        *count = count
+            .checked_add(1)
+            .expect("tuple cannot contain more than 255 fields");
         self
     }
 
@@ -443,13 +460,19 @@ impl UnionWriter {
             .iter_mut()
             .find(|(v, _)| v.name == name)
             .unwrap_or_else(|| panic!("unknown variant `{name}` for union or enum"));
-        assert!(!*defined, "variant `{name}` was already defined for union or enum");
+        assert!(
+            !*defined,
+            "variant `{name}` was already defined for union or enum"
+        );
         *defined = true;
     }
 
     #[inline]
     pub fn complete_definition(&self) {
-        assert!(!self.variants.is_empty(), "union or enum does not have any variants defined");
+        assert!(
+            !self.variants.is_empty(),
+            "union or enum does not have any variants defined"
+        );
         assert!(
             self.variants.values().all(|defined| *defined),
             "union or enum has not defined all of its declared variants"
@@ -458,14 +481,20 @@ impl UnionWriter {
 
     #[inline]
     pub fn write_variant(&mut self, name: VariantName) {
-        assert!(!self.written, "multiple attempts to write variants of a union or enum");
+        assert!(
+            !self.written,
+            "multiple attempts to write variants of a union or enum"
+        );
         let _ = self.tag_by_name(&name);
         self.written = true;
     }
 
     #[inline]
     pub fn complete_write(&self) {
-        assert!(self.written, "not a single variant is written for union or enum");
+        assert!(
+            self.written,
+            "not a single variant is written for union or enum"
+        );
     }
 }
 
@@ -589,7 +618,10 @@ where T: StrictType + StrictDumb
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         writer.write_union::<Self>(|u| {
-            let u = u.define_unit(vname!("none")).define_newtype::<T>(vname!("some")).complete();
+            let u = u
+                .define_unit(vname!("none"))
+                .define_newtype::<T>(vname!("some"))
+                .complete();
             Ok(match self {
                 None => u.write_unit(vname!("none")),
                 Some(val) => u.write_newtype(vname!("some"), val),
@@ -662,7 +694,10 @@ impl<T: StrictType + StrictDumb, const LEN: usize> StrictType for [T; LEN] {
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let len_u16 = const {
-            assert!(LEN <= u16::MAX as usize, "strict array length must not exceed u16::MAX");
+            assert!(
+                LEN <= u16::MAX as usize,
+                "strict array length must not exceed u16::MAX"
+            );
             LEN as u16
         };
         Ok(if T::IS_U8 {
@@ -696,11 +731,11 @@ impl<const MIN_LEN: usize, const MAX_LEN: usize> StrictType for Confined<String,
 }
 
 impl<
-        C: AsciiCharset + StrictType + StrictDumb,
-        Rest: AsciiCharset + StrictType + StrictDumb,
-        const MIN_LEN: usize,
-        const MAX_LEN: usize,
-    > StrictType for Confined<AsciiString<C, Rest>, MIN_LEN, MAX_LEN>
+    C: AsciiCharset + StrictType + StrictDumb,
+    Rest: AsciiCharset + StrictType + StrictDumb,
+    const MIN_LEN: usize,
+    const MAX_LEN: usize,
+> StrictType for Confined<AsciiString<C, Rest>, MIN_LEN, MAX_LEN>
 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
     fn strict_name() -> Option<TypeName> { None }
@@ -744,16 +779,19 @@ impl<T: StrictType + StrictDumb + Ord, const MIN_LEN: usize, const MAX_LEN: usiz
 
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
-        Ok(writer.register_set(&T::strict_dumb(), Sizing::new(MIN_LEN as u64, MAX_LEN as u64)))
+        Ok(writer.register_set(
+            &T::strict_dumb(),
+            Sizing::new(MIN_LEN as u64, MAX_LEN as u64),
+        ))
     }
 }
 
 impl<
-        K: StrictType + StrictDumb + Ord,
-        V: StrictType + StrictDumb,
-        const MIN_LEN: usize,
-        const MAX_LEN: usize,
-    > StrictType for Confined<BTreeMap<K, V>, MIN_LEN, MAX_LEN>
+    K: StrictType + StrictDumb + Ord,
+    V: StrictType + StrictDumb,
+    const MIN_LEN: usize,
+    const MAX_LEN: usize,
+> StrictType for Confined<BTreeMap<K, V>, MIN_LEN, MAX_LEN>
 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
     fn strict_name() -> Option<TypeName> { None }

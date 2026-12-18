@@ -28,12 +28,12 @@ use amplify::confined::{Confined, NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyO
 use sha2::Digest;
 
 use super::{LibBuilder, SymbolContext};
-use crate::ast::{PrimitiveRef, SemCommit, SEM_ID_TAG};
+use crate::ast::{PrimitiveRef, SEM_ID_TAG, SemCommit};
 use crate::typelib::{CompileError, ExternRef, NestedContext, SymbolError, TypeIndex, TypeMap};
 use crate::{
-    DecodeError, Dependency, IoError, LibName, LibRef, ReadRaw, SemId, StrictDecode, StrictDumb,
-    StrictEncode, Translate, Ty, TypeLib, TypeLibId, TypeName, TypeRef, WriteRaw, LIB_EMBEDDED,
-    STRICT_TYPES_LIB,
+    DecodeError, Dependency, IoError, LIB_EMBEDDED, LibName, LibRef, ReadRaw, STRICT_TYPES_LIB,
+    SemId, StrictDecode, StrictDumb, StrictEncode, Translate, Ty, TypeLib, TypeLibId, TypeName,
+    TypeRef, WriteRaw,
 };
 
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
@@ -41,7 +41,11 @@ pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub struct SymbolicLib {
     name: LibName,
     dependencies: TinyOrdSet<Dependency>,
@@ -80,7 +84,11 @@ impl StrictDumb for SymbolicLib {
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[display("{lib_name}.{ty_name}", alt = "{lib_name}.{ty_name}#{sem_id:#}")]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename = "camelCase")
+)]
 pub struct SymbolRef {
     pub lib_name: LibName,
     pub ty_name: TypeName,
@@ -215,7 +223,9 @@ impl StrictDecode for TranspileRef {
         match tag {
             0 => {
                 let mut adapter = ReadRawAdapter(reader);
-                decode_embedded_ty(&mut adapter).map(Box::new).map(Self::Embedded)
+                decode_embedded_ty(&mut adapter)
+                    .map(Box::new)
+                    .map(Self::Embedded)
             }
             1 => TypeName::strict_decode(reader).map(Self::Named),
             2 => SymbolRef::strict_decode(reader).map(Self::Extern),
@@ -320,8 +330,12 @@ impl LibBuilder {
             "library builder has no types; use `transpile` method to add types to it"
         );
 
-        let (name, known_libs, extern_types, types) =
-            (self.lib_name, self.known_libs, self.extern_types, self.types);
+        let (name, known_libs, extern_types, types) = (
+            self.lib_name,
+            self.known_libs,
+            self.extern_types,
+            self.types,
+        );
 
         for ty in types.values() {
             for (subty, _) in ty.type_refs() {
@@ -467,9 +481,16 @@ impl SymbolicLib {
 
 impl TypeLib {
     pub fn to_symbolic(&self) -> Result<SymbolicLib, SymbolError> {
-        let lib_index = self.dependencies.iter().map(|dep| (dep.id, dep.name.clone())).collect();
-        let reverse_index =
-            self.types.iter().map(|(name, ty)| (ty.sem_id_named(name), name.clone())).collect();
+        let lib_index = self
+            .dependencies
+            .iter()
+            .map(|dep| (dep.id, dep.name.clone()))
+            .collect();
+        let reverse_index = self
+            .types
+            .iter()
+            .map(|(name, ty)| (ty.sem_id_named(name), name.clone()))
+            .collect();
         let ctx = SymbolContext {
             reverse_index,
             lib_index,

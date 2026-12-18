@@ -59,7 +59,9 @@ impl SymbolContext {
         Ref: TypeRef
             + Translate<TranspileRef, Builder = ExternTypes, Context = Self, Error = SymbolError>,
     {
-        ty.translate(builder, self).map(Box::new).map(TranspileRef::Embedded)
+        ty.translate(builder, self)
+            .map(Box::new)
+            .map(TranspileRef::Embedded)
     }
 
     fn named(&self, id: SemId) -> Result<TranspileRef, SymbolError> {
@@ -75,8 +77,10 @@ impl SymbolContext {
         builder: &mut ExternTypes,
         ext: ExternRef,
     ) -> Result<TranspileRef, SymbolError> {
-        let lib_name =
-            self.lib_index.get(&ext.lib_id).ok_or(SymbolError::UnknownLib(ext.lib_id))?;
+        let lib_name = self
+            .lib_index
+            .get(&ext.lib_id)
+            .ok_or(SymbolError::UnknownLib(ext.lib_id))?;
         let ty_name = builder
             .get(lib_name)
             .ok_or(SymbolError::UnknownLib(ext.lib_id))?
@@ -88,7 +92,9 @@ impl SymbolContext {
         index
             .insert(ext.sem_id, ty_name)
             .map_err(|_| SymbolError::LibTooLarge(lib_name.clone()))?;
-        builder.insert(lib_name.clone(), index).map_err(|_| SymbolError::TooManyDependencies)?;
+        builder
+            .insert(lib_name.clone(), index)
+            .map_err(|_| SymbolError::TooManyDependencies)?;
         Ok(TranspileRef::Extern(r))
     }
 }

@@ -25,14 +25,14 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use core::fmt::{self, Debug, Display, Formatter};
 use core::ops::Deref;
 
-use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
 use amplify::Wrapper;
+use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
 
 use super::id::SemCommit;
 use crate::ast::Iter;
 use crate::{
-    FieldName, Primitive, Sizing, StrictDecode, StrictDumb, StrictEncode, StrictType, Variant,
-    VariantName, STRICT_TYPES_LIB,
+    FieldName, Primitive, STRICT_TYPES_LIB, Sizing, StrictDecode, StrictDumb, StrictEncode,
+    StrictType, Variant, VariantName,
 };
 
 /// Glue for constructing ASTs.
@@ -197,12 +197,22 @@ impl<Ref: TypeRef> Ty<Ref> {
 
     pub fn is_char_enum(&self) -> bool {
         if let Ty::Tuple(fields) = self {
-            fields.first().as_ty().map(Self::is_char_enum).unwrap_or_default()
+            fields
+                .first()
+                .as_ty()
+                .map(Self::is_char_enum)
+                .unwrap_or_default()
         } else if let Ty::Enum(variants) = self {
-            variants.iter().all(|variant| (32..=127).contains(&variant.tag))
+            variants
+                .iter()
+                .all(|variant| (32..=127).contains(&variant.tag))
                 || (variants.len() == 128
-                    && variants.first().is_some_and(|v| v.tag == 0 && v.name.as_str() == "nul")
-                    && variants.last().is_some_and(|v| v.tag == 127 && v.name.as_str() == "del"))
+                    && variants
+                        .first()
+                        .is_some_and(|v| v.tag == 0 && v.name.as_str() == "nul")
+                    && variants
+                        .last()
+                        .is_some_and(|v| v.tag == 127 && v.name.as_str() == "del"))
         } else {
             false
         }
@@ -217,7 +227,10 @@ impl<Ref: TypeRef> Ty<Ref> {
     }
     pub fn is_primitive(&self) -> bool { matches!(self, Ty::Primitive(_) | Ty::UnicodeChar) }
     pub fn is_collection(&self) -> bool {
-        matches!(self, Ty::Array(..) | Ty::List(..) | Ty::Set(..) | Ty::Map(..))
+        matches!(
+            self,
+            Ty::Array(..) | Ty::List(..) | Ty::Set(..) | Ty::Map(..)
+        )
     }
 
     pub fn is_newtype(&self) -> bool { matches!(self, Ty::Tuple(fields) if fields.len() == 1) }
@@ -325,12 +338,12 @@ impl<Ref: TypeRef> Ty<Ref> {
     }
     pub fn case_at(&self, pos: u8) -> Option<ItemCase> {
         match self {
-            Ty::Union(fields) => {
-                fields.name_by_pos(pos).map(|name| ItemCase::UnionVariant(pos, name.clone()))
-            }
-            Ty::Struct(fields) => {
-                fields.get(pos as usize).map(|field| ItemCase::NamedField(pos, field.name.clone()))
-            }
+            Ty::Union(fields) => fields
+                .name_by_pos(pos)
+                .map(|name| ItemCase::UnionVariant(pos, name.clone())),
+            Ty::Struct(fields) => fields
+                .get(pos as usize)
+                .map(|field| ItemCase::NamedField(pos, field.name.clone())),
             Ty::Tuple(fields) if fields.len_u8() == pos => Some(ItemCase::UnnamedField(pos)),
             Ty::Array(_, _) if pos == 0 => Some(ItemCase::ArrayItem),
             Ty::List(_, _) if pos == 0 => Some(ItemCase::ListItem),
@@ -572,7 +585,10 @@ impl<Ref: TypeRef> UnionVariants<Ref> {
         self.0.iter().find(|(v, _)| &v.name == name)
     }
     pub fn ty_by_name(&self, name: &VariantName) -> Option<&Ref> {
-        self.0.iter().find(|(v, _)| &v.name == name).map(|(_, ty)| ty)
+        self.0
+            .iter()
+            .find(|(v, _)| &v.name == name)
+            .map(|(_, ty)| ty)
     }
     pub fn ty_by_tag(&self, tag: u8) -> Option<&Ref> {
         self.0.iter().find(|(v, _)| v.tag == tag).map(|(_, ty)| ty)

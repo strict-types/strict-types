@@ -175,14 +175,26 @@ mod tests {
             }
         };
         let engine = StrictDerive::try_from(input).unwrap();
-        assert!(engine.derive_type().unwrap_err().to_string().contains("non-skipped field"));
+        assert!(
+            engine
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("non-skipped field")
+        );
 
         let input: DeriveInput = parse_quote! {
             #[strict_type(lib = "TestLib")]
             struct AllSkippedTuple(#[strict_type(skip)] u8, #[strict_type(skip)] u16);
         };
         let engine = StrictDerive::try_from(input).unwrap();
-        assert!(engine.derive_type().unwrap_err().to_string().contains("non-skipped field"));
+        assert!(
+            engine
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("non-skipped field")
+        );
     }
 
     #[test]
@@ -195,7 +207,13 @@ mod tests {
             }
         };
         let engine = StrictDerive::try_from(input).unwrap();
-        assert!(engine.derive_type().unwrap_err().to_string().contains("non-skipped field"));
+        assert!(
+            engine
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("non-skipped field")
+        );
     }
 
     #[test]
@@ -211,7 +229,13 @@ mod tests {
             }
         };
         let engine = StrictDerive::try_from(input).unwrap();
-        assert!(engine.derive_dumb().unwrap_err().to_string().contains("only a single"));
+        assert!(
+            engine
+                .derive_dumb()
+                .unwrap_err()
+                .to_string()
+                .contains("only a single")
+        );
     }
 
     #[test]
@@ -261,11 +285,13 @@ mod tests {
             #[strict_type(lib = "TestLib", crate = 123)]
             struct InvalidCrate(u16);
         };
-        assert!(StrictDerive::try_from(bad_crate)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("expected a path"));
+        assert!(
+            StrictDerive::try_from(bad_crate)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("expected a path")
+        );
 
         let unit_struct: DeriveInput = parse_quote! {
             #[strict_type(lib = "TestLib")]
@@ -298,24 +324,40 @@ mod tests {
             struct BinaryOnly(u16);
         };
         let engine = StrictDerive::from_encoding(without_lib).unwrap();
-        assert!(engine
-            .derive_encode()
-            .unwrap()
-            .to_string()
-            .contains("strict_types :: StrictEncode"));
-        assert!(engine
-            .derive_decode()
-            .unwrap()
-            .to_string()
-            .contains("strict_types :: StrictDecode"));
+        assert!(
+            engine
+                .derive_encode()
+                .unwrap()
+                .to_string()
+                .contains("strict_types :: StrictEncode")
+        );
+        assert!(
+            engine
+                .derive_decode()
+                .unwrap()
+                .to_string()
+                .contains("strict_types :: StrictDecode")
+        );
 
         let bare_crate: DeriveInput = parse_quote! {
             #[strict_type(crate)]
             struct InternalByte(u8);
         };
         let engine = StrictDerive::from_encoding(bare_crate).unwrap();
-        assert!(engine.derive_encode().unwrap().to_string().contains("crate :: StrictEncode"));
-        assert!(engine.derive_decode().unwrap().to_string().contains("crate :: StrictDecode"));
+        assert!(
+            engine
+                .derive_encode()
+                .unwrap()
+                .to_string()
+                .contains("crate :: StrictEncode")
+        );
+        assert!(
+            engine
+                .derive_decode()
+                .unwrap()
+                .to_string()
+                .contains("crate :: StrictDecode")
+        );
 
         let encoding_override: DeriveInput = parse_quote! {
             #[strict_type(lib = "TestLib", crate = my_types)]
@@ -328,11 +370,13 @@ mod tests {
             }
         };
         let enc_only_missing_tags = StrictDerive::from_encoding(encoding_override).unwrap();
-        assert!(enc_only_missing_tags
-            .derive_encode()
-            .unwrap_err()
-            .to_string()
-            .contains("`tags` argument"));
+        assert!(
+            enc_only_missing_tags
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("`tags` argument")
+        );
 
         let full_override: DeriveInput = parse_quote! {
             #[strict_type(lib = "TestLib", crate = my_types, tags = custom)]
@@ -345,7 +389,13 @@ mod tests {
             }
         };
         let type_engine = StrictDerive::try_from(full_override.clone()).unwrap();
-        assert!(type_engine.derive_type().unwrap().to_string().contains("my_types :: StrictType"));
+        assert!(
+            type_engine
+                .derive_type()
+                .unwrap()
+                .to_string()
+                .contains("my_types :: StrictType")
+        );
 
         let enc_engine = StrictDerive::from_encoding(full_override).unwrap();
         let enc = enc_engine.derive_encode().unwrap().to_string();
@@ -362,10 +412,12 @@ mod tests {
             }
         };
         let enc_only_engine = StrictDerive::from_encoding(enc_tag_only).unwrap();
-        assert!(enc_only_engine
-            .derive_encode()
-            .unwrap()
-            .to_string()
-            .contains("strict_types :: StrictEncode"));
+        assert!(
+            enc_only_engine
+                .derive_encode()
+                .unwrap()
+                .to_string()
+                .contains("strict_types :: StrictEncode")
+        );
     }
 }

@@ -253,12 +253,20 @@ mod test {
                        , tuple \
              semid:61l54MmE-DY1FQ1b-jjkquKp-5UOyhe0-sBSjtr~-VPzs4fk#cabinet-vampire-change"
         );
-        let sys = SystemBuilder::new().import(lib).unwrap().finalize().unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .finalize()
+            .unwrap();
         eprintln!("{}", Ty::<SemId>::Primitive(Primitive::BYTE).is_byte());
 
         let strct = Test::default();
-        let blob = strct.to_strict_serialized::<{ confined::U16MAX }>().unwrap();
-        let typed = sys.strict_deserialize_type("Test.Test", blob.as_slice()).unwrap();
+        let blob = strct
+            .to_strict_serialized::<{ confined::U16MAX }>()
+            .unwrap();
+        let typed = sys
+            .strict_deserialize_type("Test.Test", blob.as_slice())
+            .unwrap();
 
         assert_eq!(
             format!("{}", typed.val),

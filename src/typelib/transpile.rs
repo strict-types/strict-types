@@ -28,11 +28,11 @@ use indexmap::IndexMap;
 
 use crate::ast::{EnumVariants, Field, NamedFields, UnionVariants, UnnamedFields};
 use crate::{
-    DefineEnum, DefineStruct, DefineTuple, DefineUnion, Dependency, FieldName, IoError, LibName,
-    Primitive, SemId, Sizing, StrictDumb, StrictEnum, StrictStruct, StrictTuple, StrictType,
-    StrictUnion, StructWriter, SymbolRef, SymbolicLib, TranspileRef, Ty, TypeName, TypedParent,
-    TypedWrite, UnionWriter, VariantName, WriteEnum, WriteStruct, WriteTuple, WriteUnion,
-    LIB_EMBEDDED,
+    DefineEnum, DefineStruct, DefineTuple, DefineUnion, Dependency, FieldName, IoError,
+    LIB_EMBEDDED, LibName, Primitive, SemId, Sizing, StrictDumb, StrictEnum, StrictStruct,
+    StrictTuple, StrictType, StrictUnion, StructWriter, SymbolRef, SymbolicLib, TranspileRef, Ty,
+    TypeName, TypedParent, TypedWrite, UnionWriter, VariantName, WriteEnum, WriteStruct,
+    WriteTuple, WriteUnion,
 };
 
 pub trait BuilderParent: TypedParent {
@@ -70,7 +70,10 @@ impl LibBuilder {
     ) -> LibBuilder {
         LibBuilder {
             lib_name: name.into(),
-            known_libs: known_libs.into_iter().map(|(dep, types)| (dep, Some(types))).collect(),
+            known_libs: known_libs
+                .into_iter()
+                .map(|(dep, types)| (dep, Some(types)))
+                .collect(),
             types: Default::default(),
             extern_types: Default::default(),
             last_compiled: None,
@@ -163,11 +166,17 @@ impl BuilderParent for LibBuilder {
                         .expect("transitive type count guarantees"),
                 );
                 let sub_lib = sub_sym.compile().expect("valid external type definition");
-                let sem_id =
-                    sub_lib.types.get(&ty_name).expect("type guarantees").sem_id_named(&ty_name);
+                let sem_id = sub_lib
+                    .types
+                    .get(&ty_name)
+                    .expect("type guarantees")
+                    .sem_id_named(&ty_name);
 
                 let r = SymbolRef::with(lib_name.clone(), ty_name.clone(), lib_id, sem_id);
-                self.extern_types.entry(lib_name).or_default().insert(sem_id, ty_name);
+                self.extern_types
+                    .entry(lib_name)
+                    .or_default()
+                    .insert(sem_id, ty_name);
                 (self, TranspileRef::Extern(r))
             }
         }
@@ -182,7 +191,10 @@ impl BuilderParent for LibBuilder {
         match (&lib, name) {
             (lib, Some(name)) if lib == &self.lib_name => {
                 if let Some(old_ty) = self.types.get(&name) {
-                    assert_eq!(old_ty, &ty, "repeated different types under the same name {name}")
+                    assert_eq!(
+                        old_ty, &ty,
+                        "repeated different types under the same name {name}"
+                    )
                 } else {
                     self.types.insert(name.clone(), ty);
                 }
@@ -190,7 +202,10 @@ impl BuilderParent for LibBuilder {
             }
             (_, Some(name)) => {
                 let sem_id = ty.sem_id_named(&name);
-                self.extern_types.entry(lib).or_default().insert(sem_id, name);
+                self.extern_types
+                    .entry(lib)
+                    .or_default()
+                    .insert(sem_id, name);
             }
             (_, None) => self.last_compiled = Some(TranspileRef::Embedded(Box::new(ty))),
         }
@@ -224,11 +239,16 @@ impl<P: BuilderParent> StructBuilder<P> {
     }
 
     pub fn name(&self) -> String {
-        self.name.as_ref().map(TypeName::to_string).unwrap_or_else(|| s!("<unnamed>"))
+        self.name
+            .as_ref()
+            .map(TypeName::to_string)
+            .unwrap_or_else(|| s!("<unnamed>"))
     }
 
     fn _define_field<T: StrictType + StrictDumb>(mut self, fname: Option<FieldName>) -> Self {
-        let (writer, ty) = self.writer.map_parent(|parent| parent.compile_type(&T::strict_dumb()));
+        let (writer, ty) = self
+            .writer
+            .map_parent(|parent| parent.compile_type(&T::strict_dumb()));
         self.writer = writer;
         self.fields.push((fname, ty));
         self
@@ -257,7 +277,11 @@ impl<P: BuilderParent> StructBuilder<P> {
     }
 
     fn _build_struct(&mut self) -> Ty<TranspileRef> {
-        assert!(!self.fields.is_empty(), "empty struct or tuple '{}'", self.name());
+        assert!(
+            !self.fields.is_empty(),
+            "empty struct or tuple '{}'",
+            self.name()
+        );
         let fields = core::mem::take(&mut self.fields);
         if self.writer.is_tuple() {
             let fields = fields.into_iter().map(|(_, ty)| ty).collect::<Vec<_>>();
@@ -385,7 +409,10 @@ impl UnionBuilder {
     }
 
     pub fn name(&self) -> String {
-        self.name.as_ref().map(TypeName::to_string).unwrap_or_else(|| s!("<unnamed>"))
+        self.name
+            .as_ref()
+            .map(TypeName::to_string)
+            .unwrap_or_else(|| s!("<unnamed>"))
     }
 
     fn _build_union(&self) -> Ty<TranspileRef> {
@@ -404,7 +431,12 @@ impl UnionBuilder {
     }
 
     fn _build_enum(&self) -> Ty<TranspileRef> {
-        let variants = self.writer.variants().keys().cloned().collect::<BTreeSet<_>>();
+        let variants = self
+            .writer
+            .variants()
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let variants = EnumVariants::try_from(variants)
             .unwrap_or_else(|_| panic!("enum '{}' has invalid number of variants", self.name()));
         Ty::Enum(variants)
@@ -422,7 +454,11 @@ impl UnionBuilder {
 
     fn _define_variant(&mut self, name: &VariantName) {
         let tag = self.writer.tag_by_name(name);
-        let ty = self.parent.last_compiled.take().expect("variant must have a type");
+        let ty = self
+            .parent
+            .last_compiled
+            .take()
+            .expect("variant must have a type");
         let res = self.variants.insert(tag, ty);
         assert!(
             res.is_none(),
@@ -461,8 +497,12 @@ impl TypedWrite for LibBuilder {
         inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError> {
         let writer = StructWriter::tuple::<T>(self);
-        let builder =
-            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
+        let builder = StructBuilder::with(
+            libname!(T::STRICT_LIB_NAME),
+            T::strict_name(),
+            writer,
+            false,
+        );
         inner(builder)
     }
 
@@ -471,8 +511,12 @@ impl TypedWrite for LibBuilder {
         inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError> {
         let writer = StructWriter::structure::<T>(self);
-        let builder =
-            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
+        let builder = StructBuilder::with(
+            libname!(T::STRICT_LIB_NAME),
+            T::strict_name(),
+            writer,
+            false,
+        );
         inner(builder)
     }
 
@@ -551,7 +595,9 @@ impl DefineUnion for UnionBuilder {
     type UnionWriter = Self;
 
     fn define_unit(mut self, name: VariantName) -> Self {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), None, Ty::UNIT);
         self.writer.define_variant(name.clone());
         self._define_variant(&name);
         self
@@ -588,7 +634,9 @@ impl DefineUnion for UnionBuilder {
     fn complete(mut self) -> Self::UnionWriter {
         let ty = self._build_union();
         self.writer.complete_definition();
-        self.parent = self.parent.report_compiled(self.lib.clone(), self.name.clone(), ty);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), self.name.clone(), ty);
         self
     }
 }
@@ -599,7 +647,9 @@ impl WriteUnion for UnionBuilder {
     type StructWriter = StructBuilder<Self>;
 
     fn write_unit(mut self, name: VariantName) -> Result<Self, IoError> {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), None, Ty::UNIT);
         self.writer.write_variant(name);
         Ok(self)
     }
@@ -639,7 +689,9 @@ impl DefineEnum for UnionBuilder {
     type EnumWriter = UnionBuilder;
 
     fn define_variant(mut self, name: VariantName) -> Self {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), None, Ty::UNIT);
         self.writer.define_variant(name.clone());
         self._define_variant(&name);
         self
@@ -648,7 +700,9 @@ impl DefineEnum for UnionBuilder {
     fn complete(mut self) -> Self::EnumWriter {
         let ty = self._build_enum();
         self.writer.complete_definition();
-        self.parent = self.parent.report_compiled(self.lib.clone(), self.name.clone(), ty);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), self.name.clone(), ty);
         self
     }
 }
@@ -657,7 +711,9 @@ impl WriteEnum for UnionBuilder {
     type Parent = LibBuilder;
 
     fn write_variant(mut self, name: VariantName) -> Result<Self, IoError> {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.parent = self
+            .parent
+            .report_compiled(self.lib.clone(), None, Ty::UNIT);
         self.writer.write_variant(name);
         Ok(self)
     }

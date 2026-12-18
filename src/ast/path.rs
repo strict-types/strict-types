@@ -23,10 +23,10 @@
 
 use std::fmt::{Display, Formatter};
 
-use amplify::confined::SmallVec;
 use amplify::Wrapper;
+use amplify::confined::SmallVec;
 
-use crate::{FieldName, Ty, TypeRef, VariantName, STRICT_TYPES_LIB};
+use crate::{FieldName, STRICT_TYPES_LIB, Ty, TypeRef, VariantName};
 
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
@@ -61,7 +61,9 @@ pub enum Step {
     MapValue,
 }
 
-#[derive(Wrapper, WrapperMut, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From)]
+#[derive(
+    Wrapper, WrapperMut, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
+)]
 #[wrapper(Deref)]
 #[wrapper_mut(DerefMut)]
 pub struct Path(SmallVec<Step>);
@@ -119,7 +121,9 @@ impl<Ref: TypeRef> Ty<Ref> {
                 (Ty::Map(_, ty, _), Step::MapValue) => Some(ty),
                 (_, _) => None,
             };
-            path_so_far.push(step).expect("confinement collection guarantees");
+            path_so_far
+                .push(step)
+                .expect("confinement collection guarantees");
             ty = res
                 .and_then(|r| r.as_ty())
                 .ok_or_else(|| PathError::new(self, path_so_far.clone()))?

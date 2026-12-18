@@ -28,7 +28,7 @@ use amplify::confined::{Confined, TinyVec};
 use crate::ast::ItemCase;
 use crate::layout::MemoryLayout;
 use crate::typesys::TypeFqn;
-use crate::{ast, SemId, Sizing, SymbolicSys, Ty, STRICT_TYPES_LIB};
+use crate::{STRICT_TYPES_LIB, SemId, Sizing, SymbolicSys, Ty, ast};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct TypeTree<'sys> {

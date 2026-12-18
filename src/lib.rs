@@ -82,11 +82,11 @@ pub use amplify::astr;
 pub use amplify::confined::{ConfinedAscii, ConfinedAsciiError, NonEmptyAscii};
 pub use ast::{Cls, PrimitiveRef, SemId, Translate, Ty, TypeRef};
 pub use builder::{
-    Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, StructWriter, TypedParent,
-    TypedWrite, UnionWriter, WriteEnum, WriteStruct, WriteTuple, WriteUnion, LIB_EMBEDDED,
-    LIB_NAME_STD, STRICT_TYPES_LIB,
+    Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, LIB_EMBEDDED, LIB_NAME_STD,
+    STRICT_TYPES_LIB, StructWriter, TypedParent, TypedWrite, UnionWriter, WriteEnum, WriteStruct,
+    WriteTuple, WriteUnion,
 };
-pub use ident::{FieldName, Ident, LibName, TypeName, VariantName, IDENT_MAX_LEN};
+pub use ident::{FieldName, IDENT_MAX_LEN, Ident, LibName, TypeName, VariantName};
 pub use primitives::{NumCls, NumInfo, NumSize, Primitive};
 pub use strict_encoding::traits::{
     ReadRaw, StrictDecode, StrictDeserialize, StrictEncode, StrictSerialize, WriteRaw,
@@ -99,16 +99,16 @@ pub use typelib::{
     TranspileRef, TypeLib, TypeLibId,
 };
 pub use types::{
-    type_name, StrictDumb, StrictEnum, StrictProduct, StrictStruct, StrictSum, StrictTuple,
-    StrictType, StrictUnion, TypeClass, TypeInfo, VariantError,
+    StrictDumb, StrictEnum, StrictProduct, StrictStruct, StrictSum, StrictTuple, StrictType,
+    StrictUnion, TypeClass, TypeInfo, VariantError, type_name,
 };
 pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem};
 #[cfg(feature = "armor")]
 pub use util::strict_armor::{StrictArmor, StrictArmorError};
 pub use util::{
-    parse_args, BuildFragment, PreFragment, SemVer, Sizing, StlFormat, UnknownFormat, Urn, Variant,
+    BuildFragment, PreFragment, SemVer, Sizing, StlFormat, UnknownFormat, Urn, Variant, parse_args,
 };
-pub use value::{decode, ston, typify, KeyStep, Path, PathError, Step, StrictVal};
+pub use value::{KeyStep, Path, PathError, Step, StrictVal, decode, ston, typify};
 
 pub trait CommitConsume {
     fn commit_consume(&mut self, data: impl AsRef<[u8]>);

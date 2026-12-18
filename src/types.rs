@@ -28,7 +28,7 @@ use core::any;
 use core::fmt::{Debug, Display};
 use core::marker::PhantomData;
 
-use crate::{IoError, LibName, Primitive, TypeName, TypedWrite, VariantName, LIB_EMBEDDED};
+use crate::{IoError, LIB_EMBEDDED, LibName, Primitive, TypeName, TypedWrite, VariantName};
 
 pub fn type_name<T>() -> String {
     let raw = any::type_name::<T>();

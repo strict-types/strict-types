@@ -301,9 +301,15 @@ mod tests {
 
         assert_eq!(LenRange::from(Sizing::U8).to_string(), "0..=FF.h");
         assert_eq!(LenRange::from(Sizing::U16).to_string(), "0..<2^16");
-        assert_eq!(LenRange::from(Sizing::new(16, u32::MAX as u64)).to_string(), "10.h..<2^32");
+        assert_eq!(
+            LenRange::from(Sizing::new(16, u32::MAX as u64)).to_string(),
+            "10.h..<2^32"
+        );
         assert_eq!(LenRange::from(Sizing::new(1, 8)).to_string(), "1..8");
-        assert_eq!(LenRange::from(Sizing::new(0, u64::MAX)).to_string(), "0..<2^64");
+        assert_eq!(
+            LenRange::from(Sizing::new(0, u64::MAX)).to_string(),
+            "0..<2^64"
+        );
     }
 
     #[test]
@@ -326,8 +332,9 @@ mod tests {
         const VARIANTS: [(u8, &str); 255] = {
             let mut arr = [(0u8, ""); 255];
             // Static table of 255 distinct variant names via macro-free lookup
-            let names: [&str; 16] =
-                ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+            let names: [&str; 16] = [
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
+            ];
             let _ = names;
             let mut i = 0;
             while i < 255 {
@@ -377,9 +384,20 @@ mod tests {
             inner: Option<WrappedFull>,
         }
 
-        let lib = LibBuilder::with("TestLib", None).transpile::<Container>().compile().unwrap();
-        let sys = SystemBuilder::new().import(lib).unwrap().finalize().unwrap();
-        let vesper = sys.type_tree("TestLib.Container").unwrap().to_layout().to_vesper();
+        let lib = LibBuilder::with("TestLib", None)
+            .transpile::<Container>()
+            .compile()
+            .unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let vesper = sys
+            .type_tree("TestLib.Container")
+            .unwrap()
+            .to_layout()
+            .to_vesper();
         // `inner` accumulates 5 wrapper/option/tag attributes + 255 `EnumVariant` attributes = 260
         // > 255
         let child = &vesper.content[0];

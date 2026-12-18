@@ -29,11 +29,11 @@ use std::ops::Index;
 
 use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 
-use crate::typesys::{translate, SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree};
+use crate::typesys::{SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree, translate};
 use crate::typify::TypeSpec;
 use crate::{
-    Dependency, SemId, StrictDeserialize, StrictSerialize, Translate, Ty, TypeSystem,
-    STRICT_TYPES_LIB,
+    Dependency, STRICT_TYPES_LIB, SemId, StrictDeserialize, StrictSerialize, Translate, Ty,
+    TypeSystem,
 };
 
 #[derive(Clone, Eq, PartialEq, Debug)]
@@ -79,11 +79,17 @@ impl Symbols {
 
     pub fn get(&self, spec: impl Into<TypeFqn>) -> Option<&SemId> {
         let needle = spec.into();
-        self.symbols.iter().find(|fqid| fqid.fqn.as_ref() == Some(&needle)).map(|fqid| &fqid.id)
+        self.symbols
+            .iter()
+            .find(|fqid| fqid.fqn.as_ref() == Some(&needle))
+            .map(|fqid| &fqid.id)
     }
 
     pub fn lookup(&self, sem_id: SemId) -> Option<&TypeFqn> {
-        self.symbols.iter().find(|sym| sym.id == sem_id).and_then(|sym| sym.fqn.as_ref())
+        self.symbols
+            .iter()
+            .find(|sym| sym.id == sem_id)
+            .and_then(|sym| sym.fqn.as_ref())
     }
 }
 
@@ -91,7 +97,8 @@ impl Index<&'static str> for Symbols {
     type Output = SemId;
 
     fn index(&self, index: &'static str) -> &Self::Output {
-        self.get(index).unwrap_or_else(|| panic!("type {index} is absent in the type system"))
+        self.get(index)
+            .unwrap_or_else(|| panic!("type {index} is absent in the type system"))
     }
 }
 
@@ -177,7 +184,10 @@ impl Display for SymbolicSys {
         writeln!(f, "typesys -- {:+}", self.id())?;
         writeln!(f)?;
         for (id, ty) in self.types.as_unconfined() {
-            let ty = ty.clone().translate(&mut (), self).expect("type system inconsistency");
+            let ty = ty
+                .clone()
+                .translate(&mut (), self)
+                .expect("type system inconsistency");
             match self.lookup(*id) {
                 Some(fqn) => {
                     writeln!(f, "-- {id:-}")?;

@@ -26,11 +26,11 @@ extern crate amplify;
 #[macro_use]
 extern crate strict_types;
 
-use strict_types::stl::{std_stl, strict_types_stl, AlphaUnderscore, Bool};
+use strict_types::stl::{AlphaUnderscore, Bool, std_stl, strict_types_stl};
 use strict_types::{
-    CompileError, DecodeError, Ident, IoError, LibBuilder, ReadRaw, StrictDecode, StrictEncode,
-    StrictType, SystemBuilder, TranspileError, TypeLib, TypedWrite, WriteRaw, LIB_NAME_STD,
-    STRICT_TYPES_LIB,
+    CompileError, DecodeError, Ident, IoError, LIB_NAME_STD, LibBuilder, ReadRaw, STRICT_TYPES_LIB,
+    StrictDecode, StrictEncode, StrictType, SystemBuilder, TranspileError, TypeLib, TypedWrite,
+    WriteRaw,
 };
 
 const LIB: &str = "Test";
@@ -168,13 +168,14 @@ fn type_lib_missing_type() {
         .unwrap();
 
     // construct a library that uses the original Ident but depends on the modified std_stl
-    let strict_types_stl_mod =
-        LibBuilder::with(libname!(STRICT_TYPES_LIB), [std_stl_mod.to_dependency_types()])
-            .transpile::<Ident>()
-            .compile_symbols()
-            .unwrap()
-            .compile()
-            .unwrap();
+    let strict_types_stl_mod = LibBuilder::with(libname!(STRICT_TYPES_LIB), [
+        std_stl_mod.to_dependency_types()
+    ])
+    .transpile::<Ident>()
+    .compile_symbols()
+    .unwrap()
+    .compile()
+    .unwrap();
 
     // construct a modified SymbolicSys
     let libs_mod = [strict_types_stl_mod, std_stl_mod];
@@ -188,9 +189,17 @@ fn type_lib_missing_type() {
     let alphaunderscore_semid_orig = sys_orig.resolve("Std.AlphaUnderscore").unwrap();
 
     // getting the AlphaUnderscore type from the original TypeSystem succeeds, as expected
-    sys_orig.clone().into_type_system().find(*alphaunderscore_semid_orig).unwrap();
+    sys_orig
+        .clone()
+        .into_type_system()
+        .find(*alphaunderscore_semid_orig)
+        .unwrap();
     // getting the AlphaUnderscore type from the modified TypeSystem fails
-    sys_mod.clone().into_type_system().find(*alphaunderscore_semid_orig).unwrap();
+    sys_mod
+        .clone()
+        .into_type_system()
+        .find(*alphaunderscore_semid_orig)
+        .unwrap();
 }
 
 #[test]
@@ -228,13 +237,14 @@ fn type_lib_semid_inconsistency() {
         .unwrap();
 
     // construct a library that uses the original Ident but depends on the modified std_stl
-    let strict_types_stl_mod =
-        LibBuilder::with(libname!(STRICT_TYPES_LIB), [std_stl_mod.to_dependency_types()])
-            .transpile::<Ident>()
-            .compile_symbols()
-            .unwrap()
-            .compile()
-            .unwrap();
+    let strict_types_stl_mod = LibBuilder::with(libname!(STRICT_TYPES_LIB), [
+        std_stl_mod.to_dependency_types()
+    ])
+    .transpile::<Ident>()
+    .compile_symbols()
+    .unwrap()
+    .compile()
+    .unwrap();
 
     // construct a modified SymbolicSys
     let libs_mod = [strict_types_stl_mod, std_stl_mod];
@@ -255,9 +265,21 @@ fn type_lib_semid_inconsistency() {
     let alphanumunderscore_semid_mod = sys_mod.resolve("Std.AlphaNumUnderscore").unwrap();
 
     // check that Ident and related types are available in the modified TypeSystem
-    sys_mod.clone().into_type_system().find(*ident_semid_mod).unwrap();
-    sys_mod.clone().into_type_system().find(*alphaunderscore_semid_mod).unwrap();
-    sys_mod.clone().into_type_system().find(*alphanumunderscore_semid_mod).unwrap();
+    sys_mod
+        .clone()
+        .into_type_system()
+        .find(*ident_semid_mod)
+        .unwrap();
+    sys_mod
+        .clone()
+        .into_type_system()
+        .find(*alphaunderscore_semid_mod)
+        .unwrap();
+    sys_mod
+        .clone()
+        .into_type_system()
+        .find(*alphanumunderscore_semid_mod)
+        .unwrap();
 
     // AlphaUnderscore sem IDs from the 2 SymbolicSys match, as expected
     assert_eq!(alphaunderscore_semid_orig, alphaunderscore_semid_mod);

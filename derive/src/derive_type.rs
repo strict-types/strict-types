@@ -35,7 +35,11 @@ impl StrictDerive {
 
         let trait_crate = &self.conf.strict_crate;
         let type_name = &self.name;
-        let lib_name = self.conf.lib.as_ref().expect("`lib` checked in StrictDerive::try_from");
+        let lib_name = self
+            .conf
+            .lib
+            .as_ref()
+            .expect("`lib` checked in StrictDerive::try_from");
 
         let strict_name = match &self.conf.rename {
             Some(rename) => quote! {
@@ -376,7 +380,10 @@ fn derive_union_build(variants: &[ParsedVariant], trait_crate: &Path) -> Result<
 
 fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<TokenStream2> {
     if variants.len() > 256 {
-        return Err(Error::new(Span::call_site(), "enum cannot have more than 256 variants"));
+        return Err(Error::new(
+            Span::call_site(),
+            "enum cannot have more than 256 variants",
+        ));
     }
 
     let mut orders = Vec::with_capacity(variants.len());
@@ -388,7 +395,9 @@ fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<Toke
         match &variant.fields {
             ParsedFields::Unit => {}
             ParsedFields::Named(_) | ParsedFields::Unnamed(_) => {
-                variant.fields.validate_field_count(name.span(), "enum variant")?;
+                variant
+                    .fields
+                    .validate_field_count(name.span(), "enum variant")?;
             }
         }
         let rename = variant.attr.variant_name(name);

@@ -24,19 +24,21 @@
 use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
 
-use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use amplify::Bytes32;
+use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
 use sha2::{Digest, Sha256};
 
 use crate::ast::SemCommit;
 use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, TypeLib};
-use crate::{CommitConsume, Dependency, LibRef, SymbolRef, TranspileRef, STRICT_TYPES_LIB};
+use crate::{CommitConsume, Dependency, LibRef, STRICT_TYPES_LIB, SymbolRef, TranspileRef};
 
 pub const LIB_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:lib:v01";
 
 /// Semantic type id, which commits to the type memory layout, name and field/variant names.
-#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From)]
+#[derive(
+    Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
+)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]

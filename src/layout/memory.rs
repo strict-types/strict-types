@@ -25,8 +25,8 @@ use amplify::confined::LargeVec;
 
 #[cfg(feature = "vesper")]
 use super::vesper::TypeVesper;
-use crate::typesys::{TypeInfo, TypeTree};
 use crate::STRICT_TYPES_LIB;
+use crate::typesys::{TypeInfo, TypeTree};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
@@ -38,7 +38,10 @@ pub struct MemoryLayout {
 impl From<TypeTree<'_>> for MemoryLayout {
     fn from(tree: TypeTree) -> Self {
         let mut layout = MemoryLayout::new();
-        layout.items.extend(&tree).expect("type layout exceeds billions of fields");
+        layout
+            .items
+            .extend(&tree)
+            .expect("type layout exceeds billions of fields");
         layout
     }
 }
@@ -46,7 +49,10 @@ impl From<TypeTree<'_>> for MemoryLayout {
 impl From<&TypeTree<'_>> for MemoryLayout {
     fn from(tree: &TypeTree) -> Self {
         let mut layout = MemoryLayout::new();
-        layout.items.extend(tree).expect("type layout exceeds billions of fields");
+        layout
+            .items
+            .extend(tree)
+            .expect("type layout exceeds billions of fields");
         layout
     }
 }
@@ -88,7 +94,11 @@ impl MemoryLayout {
             // - push the newly created item to stack
             let mut head = root.as_mut().expect("already set");
             for el in &path {
-                head = head.content.as_mut().get_mut(*el).expect("algorithm inconsistency");
+                head = head
+                    .content
+                    .as_mut()
+                    .get_mut(*el)
+                    .expect("algorithm inconsistency");
             }
             path.push(head.content.len());
             head.content

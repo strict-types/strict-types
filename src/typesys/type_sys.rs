@@ -33,10 +33,12 @@ use amplify::num::u24;
 
 use crate::ast::UnnamedFields;
 use crate::{
-    LibName, SemId, Sizing, StrictDeserialize, StrictSerialize, Ty, TypeName, STRICT_TYPES_LIB,
+    LibName, STRICT_TYPES_LIB, SemId, Sizing, StrictDeserialize, StrictSerialize, Ty, TypeName,
 };
 
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, Error)]
+#[derive(
+    Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, Error
+)]
 #[display("type with id `{0}` is not a part of the type system.")]
 pub struct UnknownType(SemId);
 
@@ -144,7 +146,11 @@ impl TypeSystem {
         while let Some(id) = ids.pop_first() {
             let ty = self.get(id).ok_or(UnknownType(id))?.clone();
             found.insert(id);
-            ids.extend(ty.iter().filter(|(id, _)| !found.contains(*id)).map(|(id, _)| *id));
+            ids.extend(
+                ty.iter()
+                    .filter(|(id, _)| !found.contains(*id))
+                    .map(|(id, _)| *id),
+            );
             extract.insert(id, ty);
         }
 

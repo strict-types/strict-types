@@ -36,9 +36,9 @@ use amplify::num::{u1, u2, u3, u4, u5, u6, u7};
 
 use crate::layout::MemoryLayout;
 use crate::{
-    CompileError, FieldName, Ident, IoError, LibBuilder, LibName, StrictEnum, StrictSum,
-    StrictType, SymbolRef, SymbolicLib, SymbolicSys, TranspileError, TypeLib, TypeName, TypeSymbol,
-    TypeSysId, TypedWrite, VariantName, LIB_NAME_STD, STRICT_TYPES_LIB,
+    CompileError, FieldName, Ident, IoError, LIB_NAME_STD, LibBuilder, LibName, STRICT_TYPES_LIB,
+    StrictEnum, StrictSum, StrictType, SymbolRef, SymbolicLib, SymbolicSys, TranspileError,
+    TypeLib, TypeName, TypeSymbol, TypeSysId, TypedWrite, VariantName,
 };
 
 pub const LIB_ID_STD: &str =
@@ -300,8 +300,11 @@ impl StrictType for AsciiPrintable {
 }
 
 impl StrictSum for AsciiPrintable {
-    const ALL_VARIANTS: &'static [(u8, &'static str)] =
-        AsciiChar::ALL_VARIANTS.split_at(0x20).1.split_at(0x7F - 0x20).0;
+    const ALL_VARIANTS: &'static [(u8, &'static str)] = AsciiChar::ALL_VARIANTS
+        .split_at(0x20)
+        .1
+        .split_at(0x7F - 0x20)
+        .0;
 
     #[inline]
     fn variant_name(&self) -> &'static str {
@@ -473,19 +476,22 @@ pub fn std_sym() -> SymbolicLib { _std_sym().expect("invalid strict type Std lib
 pub fn std_stl() -> TypeLib { _std_stl().expect("invalid strict type Std library") }
 
 fn _strict_types_sym() -> Result<SymbolicLib, TranspileError> {
-    LibBuilder::with(libname!(STRICT_TYPES_LIB), [std_stl().to_dependency_types()])
-        .transpile::<Ident>()
-        .transpile::<TypeName>()
-        .transpile::<FieldName>()
-        .transpile::<VariantName>()
-        .transpile::<LibName>()
-        .transpile::<SymbolRef>()
-        .transpile::<TypeLib>()
-        .transpile::<TypeSysId>()
-        .transpile::<TypeSymbol>()
-        .transpile::<SymbolicSys>()
-        .transpile::<MemoryLayout>()
-        .compile_symbols()
+    LibBuilder::with(
+        libname!(STRICT_TYPES_LIB),
+        [std_stl().to_dependency_types()],
+    )
+    .transpile::<Ident>()
+    .transpile::<TypeName>()
+    .transpile::<FieldName>()
+    .transpile::<VariantName>()
+    .transpile::<LibName>()
+    .transpile::<SymbolRef>()
+    .transpile::<TypeLib>()
+    .transpile::<TypeSysId>()
+    .transpile::<TypeSymbol>()
+    .transpile::<SymbolicSys>()
+    .transpile::<MemoryLayout>()
+    .compile_symbols()
 }
 fn _strict_types_stl() -> Result<TypeLib, CompileError> { _strict_types_sym()?.compile() }
 
@@ -691,7 +697,13 @@ mod test {
         let std_from_yaml: TypeLib = serde_yaml::from_str(&std_yaml).unwrap();
         assert_eq!(std_from_yaml, std);
 
-        let sys = SystemBuilder::new().import(st).unwrap().import(std).unwrap().finalize().unwrap();
+        let sys = SystemBuilder::new()
+            .import(st)
+            .unwrap()
+            .import(std)
+            .unwrap()
+            .finalize()
+            .unwrap();
         assert_json_and_cbor(&sys);
 
         assert!(serde_json::from_str::<Variant>("\"missing_colon\"").is_err());

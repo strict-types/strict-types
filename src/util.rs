@@ -30,7 +30,7 @@ use amplify::confined::TinyVec;
 use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 
 use crate::typelib::TypeLibId;
-use crate::{Ident, SemId, VariantName, STRICT_TYPES_LIB};
+use crate::{Ident, STRICT_TYPES_LIB, SemId, VariantName};
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -239,7 +239,11 @@ impl_into_stringly_standard!(StlFormat);
 
 pub fn parse_args() -> (StlFormat, Option<String>) {
     let args: Vec<String> = env::args().collect();
-    let ext = args.get(1).map(String::as_str).map(|s| s.trim_start_matches("--")).unwrap_or("sty");
+    let ext = args
+        .get(1)
+        .map(String::as_str)
+        .map(|s| s.trim_start_matches("--"))
+        .unwrap_or("sty");
     let format = StlFormat::from_str(ext).expect("unrecognized file format argument");
     let dir = match args.len() {
         1 => None,
@@ -324,7 +328,9 @@ impl Display for SemVer {
     }
 }
 
-#[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
+#[derive(
+    Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From
+)]
 pub enum Urn {
     #[from]
     #[display("urn:sten:lib:{0}", alt = "urn:sten:lib:{0:#}")]

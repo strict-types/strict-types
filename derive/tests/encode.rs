@@ -65,7 +65,12 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
     impl StrictSerialize for TupleSkip {}
     impl StrictDeserialize for TupleSkip {}
 
-    let orig = TupleSkip(NonZeroU16::new(0x0102).unwrap(), 0xDEAD_BEEF, vec![1, 2], 0x7F);
+    let orig = TupleSkip(
+        NonZeroU16::new(0x0102).unwrap(),
+        0xDEAD_BEEF,
+        vec![1, 2],
+        0x7F,
+    );
     let raw = orig.to_strict_serialized::<16>().unwrap();
     assert_eq!(raw.as_slice(), &[0x02, 0x01, 0x7F]);
     assert_eq!(
@@ -118,7 +123,10 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
     impl<T: StrictEncode, Marker, S> StrictSerialize for Envelope<T, Marker, S> {}
     impl<T: StrictDecode, Marker, S: Default> StrictDeserialize for Envelope<T, Marker, S> {}
 
-    assert_eq!(Envelope::<u16, UnencodedMarker, SkippedOnly>::strict_dumb(), Envelope::Ping);
+    assert_eq!(
+        Envelope::<u16, UnencodedMarker, SkippedOnly>::strict_dumb(),
+        Envelope::Ping
+    );
     test_encoding_roundtrip::<_, 16>(&Envelope::<u16, UnencodedMarker, SkippedOnly>::Ping, [0x10])?;
     let env = Envelope::<u16, UnencodedMarker, SkippedOnly>::Data {
         mode: Mode::Fast,

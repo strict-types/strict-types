@@ -25,14 +25,18 @@ use std::fs::File;
 use std::io::Write;
 
 use strict_types::stl::std_stl;
-use strict_types::{libname, LibBuilder, SystemBuilder, TypeLib, STRICT_TYPES_LIB};
+use strict_types::{LibBuilder, STRICT_TYPES_LIB, SystemBuilder, TypeLib, libname};
 
 fn main() {
     let std = std_stl();
     let builder = LibBuilder::with(libname!(STRICT_TYPES_LIB), [std.to_dependency_types()])
         .transpile::<TypeLib>();
     let lib = builder.compile().unwrap();
-    let builder = SystemBuilder::new().import(lib).unwrap().import(std).unwrap();
+    let builder = SystemBuilder::new()
+        .import(lib)
+        .unwrap()
+        .import(std)
+        .unwrap();
     let sys = builder.finalize().unwrap_or_else(|errors| {
         for err in errors {
             eprintln!("Error: {err}");

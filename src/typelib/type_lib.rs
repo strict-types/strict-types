@@ -29,10 +29,10 @@ use std::hash::{Hash, Hasher};
 use amplify::confined::{NonEmptyOrdMap, TinyOrdSet};
 use baid64::DisplayBaid64;
 
+use crate::typelib::ExternTypes;
 use crate::typelib::compile::CompileError;
 use crate::typelib::id::TypeLibId;
-use crate::typelib::ExternTypes;
-use crate::{LibName, SemId, StrictDumb, Ty, TypeName, TypeRef, STRICT_TYPES_LIB};
+use crate::{LibName, STRICT_TYPES_LIB, SemId, StrictDumb, Ty, TypeName, TypeRef};
 
 pub trait LibSubref: TypeRef {}
 impl LibSubref for LibRef {}
@@ -44,7 +44,11 @@ impl LibSubref for InlineRef2 {}
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[display("{lib_id}.{sem_id}")]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub struct ExternRef {
     pub lib_id: TypeLibId,
     pub sem_id: SemId,
@@ -57,7 +61,11 @@ impl ExternRef {
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef::Inline(Ty::strict_dumb()) }, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 #[allow(clippy::large_enum_variant)]
 pub enum InlineRef {
     #[from]
@@ -100,7 +108,11 @@ impl Display for InlineRef {
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef1::Inline(Ty::strict_dumb()) }, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub enum InlineRef1 {
     #[from]
     Inline(Ty<InlineRef2>),
@@ -142,7 +154,11 @@ impl Display for InlineRef1 {
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef2::Named(SemId::strict_dumb()) }, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub enum InlineRef2 {
     #[from]
     Named(SemId),
@@ -168,7 +184,11 @@ impl Display for InlineRef2 {
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { LibRef::Inline(Ty::strict_dumb()) }, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 #[allow(clippy::large_enum_variant)]
 pub enum LibRef {
     #[from]
@@ -281,7 +301,11 @@ impl TypeLib {
 
     pub fn to_dependency_types(&self) -> (Dependency, HashSet<SemId>) {
         let dependency = Dependency::with(self.id(), self.name.clone());
-        let types = self.types.iter().map(|(name, ty)| ty.sem_id_named(name)).collect();
+        let types = self
+            .types
+            .iter()
+            .map(|(name, ty)| ty.sem_id_named(name))
+            .collect();
         (dependency, types)
     }
 
@@ -289,7 +313,9 @@ impl TypeLib {
         if self.dependencies.contains(&dependency) {
             return Err(CompileError::DuplicatedDependency(dependency));
         }
-        self.dependencies.push(dependency).map_err(|_| CompileError::TooManyDependencies)?;
+        self.dependencies
+            .push(dependency)
+            .map_err(|_| CompileError::TooManyDependencies)?;
         Ok(())
     }
 
@@ -297,7 +323,9 @@ impl TypeLib {
         if self.types.contains_key(&name) {
             return Err(CompileError::DuplicateName(name));
         }
-        self.types.insert(name, ty).map_err(|_| CompileError::TooManyTypes)?;
+        self.types
+            .insert(name, ty)
+            .map_err(|_| CompileError::TooManyTypes)?;
         Ok(())
     }
 

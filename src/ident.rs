@@ -35,8 +35,8 @@ use amplify::confined::{self, Confined, ConfinedAsciiError, NonEmptyAscii};
 
 use crate::stl::{AlphaLowerUnderscore, AlphaNumUnderscore, AlphaUnderscore, AlphaUpperUnderscore};
 use crate::{
-    DecodeError, IoError, ReadRaw, Sizing, StrictDecode, StrictDumb, StrictEncode, StrictProduct,
-    StrictTuple, StrictType, TypedWrite, WriteRaw, LIB_EMBEDDED, STRICT_TYPES_LIB,
+    DecodeError, IoError, LIB_EMBEDDED, ReadRaw, STRICT_TYPES_LIB, Sizing, StrictDecode,
+    StrictDumb, StrictEncode, StrictProduct, StrictTuple, StrictType, TypedWrite, WriteRaw,
 };
 
 pub const IDENT_MAX_LEN: usize = 100;
@@ -60,10 +60,9 @@ impl<C1: AsciiCharset + StrictType + StrictDumb, C: AsciiCharset + StrictType + 
 const fn check_ident<C1: AsciiCharset>(s: &str) -> Result<(), ConfinedAsciiError> {
     let len = s.len();
     if len == 0 {
-        return Err(ConfinedAsciiError::Confinement(confined::Error::Undersize {
-            len: 0,
-            min_len: 1,
-        }));
+        return Err(ConfinedAsciiError::Confinement(
+            confined::Error::Undersize { len: 0, min_len: 1 },
+        ));
     }
     if len > IDENT_MAX_LEN {
         return Err(ConfinedAsciiError::Confinement(confined::Error::Oversize {

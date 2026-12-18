@@ -24,13 +24,13 @@
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
-use amplify_syn::{collect_all, ArgValueReq, AttrReq, ParametrizedAttr, Value, ValueClass};
+use amplify_syn::{ArgValueReq, AttrReq, ParametrizedAttr, Value, ValueClass, collect_all};
 use heck::ToLowerCamelCase;
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use syn::ext::IdentExt;
 use syn::{
-    parse_quote, Attribute, Data, DeriveInput, Error, Field, Fields, GenericArgument, Generics,
-    Lit, LitInt, LitStr, Path, PathArguments, Result, Type,
+    Attribute, Data, DeriveInput, Error, Field, Fields, GenericArgument, Generics, Lit, LitInt,
+    LitStr, Path, PathArguments, Result, Type, parse_quote,
 };
 
 const ATTR: &str = "strict_type";
@@ -116,7 +116,11 @@ impl RulePair {
             None
         };
         let se = if attrs.iter().any(|attr| attr.path().is_ident(ATTR_ENCODING)) {
-            Some(self.strict_encoding.get_or_init(|| init(ATTR_ENCODING)).merged(attrs)?)
+            Some(
+                self.strict_encoding
+                    .get_or_init(|| init(ATTR_ENCODING))
+                    .merged(attrs)?,
+            )
         } else {
             None
         };
@@ -274,7 +278,10 @@ impl ParsedFields {
             ));
         }
         u8::try_from(count).map_err(|_| {
-            Error::new(span, format!("{kind} cannot contain more than 255 non-skipped fields"))
+            Error::new(
+                span,
+                format!("{kind} cannot contain more than 255 non-skipped fields"),
+            )
         })
     }
 }
@@ -390,8 +397,16 @@ impl VariantAttr {
 
     pub fn read_encoding(attrs: &[Attribute]) -> Result<Self> {
         let (st, se) = merge_enc_variant_attrs(attrs)?;
-        let st_tag = st.as_ref().map(parse_u8_tag_from_attr).transpose()?.flatten();
-        let se_tag = se.as_ref().map(parse_u8_tag_from_attr).transpose()?.flatten();
+        let st_tag = st
+            .as_ref()
+            .map(parse_u8_tag_from_attr)
+            .transpose()?
+            .flatten();
+        let se_tag = se
+            .as_ref()
+            .map(parse_u8_tag_from_attr)
+            .transpose()?
+            .flatten();
         let tag_u8 = match (st_tag, se_tag) {
             (Some(_), Some((span, _))) => {
                 return Err(Error::new(
@@ -414,7 +429,11 @@ impl VariantAttr {
         match &self.rename {
             None => {
                 let mut camel_case = name.unraw().to_string().to_lower_camel_case();
-                if camel_case.chars().next().is_some_and(|first| !first.is_alphabetic()) {
+                if camel_case
+                    .chars()
+                    .next()
+                    .is_some_and(|first| !first.is_alphabetic())
+                {
                     camel_case.insert(0, '_');
                 }
                 LitStr::new(&camel_case, name.span())
@@ -492,8 +511,10 @@ fn extract_container_attr(
     };
     let strict_crate = crate_from_attr(&params).unwrap_or_else(|| parse_quote!(strict_types));
     let rename = params.str(ATTR_RENAME).cloned();
-    let type_name =
-        rename.as_ref().map(LitStr::value).unwrap_or_else(|| item_ident.unraw().to_string());
+    let type_name = rename
+        .as_ref()
+        .map(LitStr::value)
+        .unwrap_or_else(|| item_ident.unraw().to_string());
     let conf = ContainerAttr {
         span: params.span(),
         strict_crate,
@@ -510,7 +531,10 @@ fn extract_enc_container_attr(
     se: Option<&ParametrizedAttr>,
     item_ident: &Ident,
 ) -> ContainerAttr {
-    let span = se.or(st).map(ParametrizedAttr::span).unwrap_or_else(|| item_ident.span());
+    let span = se
+        .or(st)
+        .map(ParametrizedAttr::span)
+        .unwrap_or_else(|| item_ident.span());
     let strict_crate = se
         .and_then(crate_from_attr)
         .or_else(|| st.and_then(crate_from_attr))
@@ -547,7 +571,11 @@ fn type_mentions_param(ty: &Type, type_params: &BTreeSet<Ident>) -> bool {
                     return true;
                 }
             } else if tp.path.leading_colon.is_none()
-                && tp.path.segments.first().is_some_and(|seg| type_params.contains(&seg.ident))
+                && tp
+                    .path
+                    .segments
+                    .first()
+                    .is_some_and(|seg| type_params.contains(&seg.ident))
             {
                 return true;
             }
@@ -562,7 +590,10 @@ fn type_mentions_param(ty: &Type, type_params: &BTreeSet<Ident>) -> bool {
                 _ => false,
             })
         }
-        Type::Tuple(tup) => tup.elems.iter().any(|elem| type_mentions_param(elem, type_params)),
+        Type::Tuple(tup) => tup
+            .elems
+            .iter()
+            .any(|elem| type_mentions_param(elem, type_params)),
         Type::Array(arr) => type_mentions_param(&arr.elem, type_params),
         Type::Slice(sl) => type_mentions_param(&sl.elem, type_params),
         Type::Reference(r) => type_mentions_param(&r.elem, type_params),
@@ -639,15 +670,29 @@ fn collect_bounds(
         }
         Type::Tuple(tup) => {
             for elem in &tup.elems {
-                collect_bounds(elem, type_params, skip_default_containers, out_params, out_assoc);
+                collect_bounds(
+                    elem,
+                    type_params,
+                    skip_default_containers,
+                    out_params,
+                    out_assoc,
+                );
             }
         }
-        Type::Array(arr) => {
-            collect_bounds(&arr.elem, type_params, skip_default_containers, out_params, out_assoc)
-        }
-        Type::Slice(sl) => {
-            collect_bounds(&sl.elem, type_params, skip_default_containers, out_params, out_assoc)
-        }
+        Type::Array(arr) => collect_bounds(
+            &arr.elem,
+            type_params,
+            skip_default_containers,
+            out_params,
+            out_assoc,
+        ),
+        Type::Slice(sl) => collect_bounds(
+            &sl.elem,
+            type_params,
+            skip_default_containers,
+            out_params,
+            out_assoc,
+        ),
         Type::Reference(r) => {
             if skip_default_containers {
                 if type_mentions_param(ty, type_params) {
@@ -657,12 +702,20 @@ fn collect_bounds(
                 collect_bounds(&r.elem, type_params, false, out_params, out_assoc);
             }
         }
-        Type::Paren(p) => {
-            collect_bounds(&p.elem, type_params, skip_default_containers, out_params, out_assoc)
-        }
-        Type::Group(g) => {
-            collect_bounds(&g.elem, type_params, skip_default_containers, out_params, out_assoc)
-        }
+        Type::Paren(p) => collect_bounds(
+            &p.elem,
+            type_params,
+            skip_default_containers,
+            out_params,
+            out_assoc,
+        ),
+        Type::Group(g) => collect_bounds(
+            &g.elem,
+            type_params,
+            skip_default_containers,
+            out_params,
+            out_assoc,
+        ),
         _ => {}
     }
 }
@@ -830,19 +883,29 @@ impl StrictDerive {
                     }
                 }
                 for assoc_ty in type_only_assoc {
-                    where_clause.predicates.push(parse_quote!(#assoc_ty: #trait_crate::StrictType));
+                    where_clause
+                        .predicates
+                        .push(parse_quote!(#assoc_ty: #trait_crate::StrictType));
                 }
                 for param in primary_params {
-                    where_clause.predicates.push(parse_quote!(#param: #bound_tokens));
+                    where_clause
+                        .predicates
+                        .push(parse_quote!(#param: #bound_tokens));
                 }
                 for assoc_ty in primary_assoc {
-                    where_clause.predicates.push(parse_quote!(#assoc_ty: #bound_tokens));
+                    where_clause
+                        .predicates
+                        .push(parse_quote!(#assoc_ty: #bound_tokens));
                 }
                 for param in default_params {
-                    where_clause.predicates.push(parse_quote!(#param: ::core::default::Default));
+                    where_clause
+                        .predicates
+                        .push(parse_quote!(#param: ::core::default::Default));
                 }
                 for assoc_ty in default_assoc {
-                    where_clause.predicates.push(parse_quote!(#assoc_ty: ::core::default::Default));
+                    where_clause
+                        .predicates
+                        .push(parse_quote!(#assoc_ty: ::core::default::Default));
                 }
             }
         }
@@ -876,7 +939,10 @@ impl StrictDerive {
         variants: &'a [ParsedVariant],
     ) -> Result<ResolvedEnum<'a>> {
         if variants.len() > 256 {
-            return Err(Error::new(self.conf.span, "enum cannot have more than 256 variants"));
+            return Err(Error::new(
+                self.conf.span,
+                "enum cannot have more than 256 variants",
+            ));
         }
         let Some(tags) = attr.tags else {
             return Err(Error::new(
@@ -966,7 +1032,8 @@ impl StrictDerive {
                     match &var.fields {
                         ParsedFields::Unit => {}
                         ParsedFields::Named(_) | ParsedFields::Unnamed(_) => {
-                            var.fields.validate_field_count(var.name.span(), "enum variant")?;
+                            var.fields
+                                .validate_field_count(var.name.span(), "enum variant")?;
                         }
                     }
 
@@ -1052,7 +1119,11 @@ impl StrictDerive {
                 })
             }
             Data::Enum(data) => {
-                let kind = if data.variants.iter().all(|v| matches!(v.fields, Fields::Unit)) {
+                let kind = if data
+                    .variants
+                    .iter()
+                    .all(|v| matches!(v.fields, Fields::Unit))
+                {
                     EnumKind::Primitive
                 } else {
                     EnumKind::Associated
@@ -1144,7 +1215,11 @@ impl TryFrom<DeriveInput> for StrictDerive {
                 })
             }
             Data::Enum(data) => {
-                let kind = if data.variants.iter().all(|v| matches!(v.fields, Fields::Unit)) {
+                let kind = if data
+                    .variants
+                    .iter()
+                    .all(|v| matches!(v.fields, Fields::Unit))
+                {
                     EnumKind::Primitive
                 } else {
                     EnumKind::Associated

@@ -23,9 +23,9 @@
 
 //! Checks strict values against provided strict type specification.
 
+use amplify::Wrapper;
 use amplify::ascii::{AsciiError, AsciiStr};
 use amplify::confined::{ConfinedAsciiError, NonEmptyOrdSet};
-use amplify::Wrapper;
 use indexmap::IndexMap;
 
 use super::{Blob, StrictVal};
@@ -128,14 +128,19 @@ impl PrimitiveValue for Primitive {
 impl SymbolicSys {
     pub fn typify(&self, val: StrictVal, spec: impl Into<TypeSpec>) -> Result<TypedVal, Error> {
         let spec = spec.into();
-        let sem_id = self.to_sem_id(spec.clone()).ok_or(Error::TypeAbsent(spec))?;
+        let sem_id = self
+            .to_sem_id(spec.clone())
+            .ok_or(Error::TypeAbsent(spec))?;
         self.as_types().typify(val, sem_id)
     }
 }
 
 impl TypeSystem {
     pub fn find(&self, sem_id: SemId) -> Option<&Ty<SemId>> {
-        self.as_inner().iter().find(|(my_id, _)| **my_id == sem_id).map(|(_, ty)| ty)
+        self.as_inner()
+            .iter()
+            .find(|(my_id, _)| **my_id == sem_id)
+            .map(|(_, ty)| ty)
     }
 
     pub fn typify(&self, val: StrictVal, sem_id: SemId) -> Result<TypedVal, Error> {
@@ -143,7 +148,8 @@ impl TypeSystem {
         let ty = if sem_id == SemId::unit() {
             &Ty::UNIT
         } else {
-            self.find(sem_id).ok_or_else(|| Error::TypeAbsent(spec.clone()))?
+            self.find(sem_id)
+                .ok_or_else(|| Error::TypeAbsent(spec.clone()))?
         };
         let val = match (val, ty) {
             // Primitive direct matches:
@@ -199,18 +205,34 @@ impl TypeSystem {
             (StrictVal::Bytes(s), Ty::Array(id, len))
                 if id.is_byte() && s.len() > *len as usize =>
             {
-                return Err(Error::OutOfBounds(spec, s.len(), Sizing::fixed(*len as u64)));
+                return Err(Error::OutOfBounds(
+                    spec,
+                    s.len(),
+                    Sizing::fixed(*len as u64),
+                ));
             }
             (StrictVal::String(s), Ty::Array(id, len))
                 if id.is_unicode_char() && s.len() > *len as usize =>
             {
-                return Err(Error::OutOfBounds(spec, s.len(), Sizing::fixed(*len as u64)));
+                return Err(Error::OutOfBounds(
+                    spec,
+                    s.len(),
+                    Sizing::fixed(*len as u64),
+                ));
             }
             (StrictVal::String(s), Ty::Array(_, len)) if s.len() > *len as usize => {
-                return Err(Error::OutOfBounds(spec, s.len(), Sizing::fixed(*len as u64)));
+                return Err(Error::OutOfBounds(
+                    spec,
+                    s.len(),
+                    Sizing::fixed(*len as u64),
+                ));
             }
             (StrictVal::List(s), Ty::Array(_, len)) if s.len() > *len as usize => {
-                return Err(Error::OutOfBounds(spec, s.len(), Sizing::fixed(*len as u64)));
+                return Err(Error::OutOfBounds(
+                    spec,
+                    s.len(),
+                    Sizing::fixed(*len as u64),
+                ));
             }
             (StrictVal::String(s), Ty::List(_, sizing)) if !sizing.check(s.len()) => {
                 return Err(Error::OutOfBounds(spec, s.len(), *sizing));
@@ -405,7 +427,9 @@ impl TypeSystem {
                 if tuple[0] == StrictVal::String(s!("none")) && tuple[1] == StrictVal::Unit {
                     StrictVal::union("none", StrictVal::Unit)
                 } else if tuple[0] == StrictVal::String(s!("some")) {
-                    let inner = self.typify(tuple.pop().expect("two elements"), content)?.val;
+                    let inner = self
+                        .typify(tuple.pop().expect("two elements"), content)?
+                        .val;
                     StrictVal::union("some", inner)
                 } else {
                     return Err(Error::InvalidOptional(StrictVal::Tuple(tuple)));
@@ -454,7 +478,9 @@ mod test {
 
         let data = nominal.to_strict_serialized::<{ usize::MAX }>().unwrap();
         let mut reader = StrictReader::in_memory::<MAX32>(data);
-        let loaded = sys.strict_read_type("TestLib.Nominal", &mut reader).unwrap();
+        let loaded = sys
+            .strict_read_type("TestLib.Nominal", &mut reader)
+            .unwrap();
         assert_eq!(loaded.val, value);
     }
 }

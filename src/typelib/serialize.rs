@@ -73,7 +73,11 @@ impl TypeLib {
                     self.name,
                     header.unwrap_or_default()
                 )?;
-                writeln!(file, "{}", self.to_symbolic().expect("invalid library data"))?;
+                writeln!(
+                    file,
+                    "{}",
+                    self.to_symbolic().expect("invalid library data")
+                )?;
             }
         }
 

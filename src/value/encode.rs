@@ -70,7 +70,9 @@ impl TypeSystem {
     ) -> Result<SerializedType<MAX_LEN>, SerializeError> {
         let mut buf = Vec::new();
         self.strict_write_value(typed, &mut buf)?;
-        Confined::try_from(buf).map(SerializedType).map_err(SerializeError::from)
+        Confined::try_from(buf)
+            .map(SerializedType)
+            .map_err(SerializeError::from)
     }
 
     pub fn strict_write_value(
@@ -99,7 +101,8 @@ impl TypeSystem {
         let ty = if sem_id == SemId::unit() {
             &Ty::UNIT
         } else {
-            self.find(sem_id).expect("typified with some other TypeSystem")
+            self.find(sem_id)
+                .expect("typified with some other TypeSystem")
         };
         self.strict_write_ty(val, ty, writer)
     }
@@ -174,17 +177,22 @@ impl TypeSystem {
                 writer.write_all(&[*tag])?;
             }
             (StrictVal::Enum(EnumTag::Name(tag)), Ty::Enum(variants)) => {
-                let tag = variants.tag_by_name(tag).expect("Type::System::typify guarantees");
+                let tag = variants
+                    .tag_by_name(tag)
+                    .expect("Type::System::typify guarantees");
                 writer.write_all(&[tag])?;
             }
             (StrictVal::Union(EnumTag::Ord(tag), val), Ty::Union(variants)) => {
-                let sem_id = variants.ty_by_tag(*tag).expect("Type::System::typify guarantees");
+                let sem_id = variants
+                    .ty_by_tag(*tag)
+                    .expect("Type::System::typify guarantees");
                 writer.write_all(&[*tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
             (StrictVal::Union(EnumTag::Name(tag), val), Ty::Union(variants)) => {
-                let (variant, sem_id) =
-                    variants.by_name(tag).expect("Type::System::typify guarantees");
+                let (variant, sem_id) = variants
+                    .by_name(tag)
+                    .expect("Type::System::typify guarantees");
                 writer.write_all(&[variant.tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
@@ -223,8 +231,10 @@ impl TypeSystem {
             (StrictVal::String(s), Ty::Tuple(fields))
                 if s.is_ascii() && self.is_rstring(fields).expect("type absent") =>
             {
-                let (_, sizing) =
-                    self.rstring_sizing(fields).expect("type absent").expect("checked above");
+                let (_, sizing) = self
+                    .rstring_sizing(fields)
+                    .expect("type absent")
+                    .expect("checked above");
                 let bytes_count = sizing.byte_size();
                 debug_assert!(s.len() <= sizing.max as usize);
                 let le_bytes = &s.len().to_le_bytes()[0..bytes_count];

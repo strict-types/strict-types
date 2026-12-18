@@ -79,7 +79,9 @@ impl StrictDerive {
                     }
                 }
                 DataInner::Struct(ParsedFields::Unnamed(fields)) => {
-                    let items = fields.iter().map(|field| field_dumb_expr(&field.attr, crate_name));
+                    let items = fields
+                        .iter()
+                        .map(|field| field_dumb_expr(&field.attr, crate_name));
                     quote! {
                         fn strict_dumb() -> Self {
                             Self(#( #items ),*)

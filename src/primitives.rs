@@ -26,7 +26,9 @@ use core::hash::Hash;
 
 use crate::STRICT_TYPES_LIB;
 
-#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
+#[derive(
+    Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From
+)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Primitive(u8);
 
@@ -200,7 +202,10 @@ impl NumSize {
         NumSize(if bytes < 0x20 {
             NumSizeInner::Bytes(bytes as u8)
         } else {
-            assert!(bytes.is_multiple_of(16), "primitive byte size >= 32 must be a multiple of 16");
+            assert!(
+                bytes.is_multiple_of(16),
+                "primitive byte size >= 32 must be a multiple of 16"
+            );
             NumSizeInner::Factored((bytes / 16 - 2) as u8)
         })
     }
@@ -349,8 +354,10 @@ mod test {
         assert!(!Primitive::U8.is_float_reserved());
         assert!(!Primitive::RESERVED.is_float_reserved());
 
-        let reserved_count =
-            (0xC0u8..=0xFF).map(Primitive::from_code).filter(|p| p.is_float_reserved()).count();
+        let reserved_count = (0xC0u8..=0xFF)
+            .map(Primitive::from_code)
+            .filter(|p| p.is_float_reserved())
+            .count();
         assert_eq!(reserved_count, 64 - valid_floats.len());
 
         strict_encoding_test::test_object_encoding_roundtrip::<_, 16>(&Primitive::U256).unwrap();

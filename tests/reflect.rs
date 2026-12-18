@@ -31,8 +31,8 @@ use strict_types::armor::{ArmorParseError, AsciiArmor};
 use strict_types::stl::{std_stl, std_sym, strict_types_stl, strict_types_sym};
 use strict_types::typesys::SystemBuilder;
 use strict_types::{
-    LibBuilder, StlFormat, StrictArmorError, StrictSerialize, SymbolicSys, TypeLib, TypeSystem,
-    STRICT_TYPES_LIB,
+    LibBuilder, STRICT_TYPES_LIB, StlFormat, StrictArmorError, StrictSerialize, SymbolicSys,
+    TypeLib, TypeSystem,
 };
 
 fn lib() -> TypeLib {
@@ -45,7 +45,11 @@ fn lib() -> TypeLib {
 fn sys() -> SymbolicSys {
     let std = std_stl();
     let lib = lib();
-    let builder = SystemBuilder::new().import(lib).unwrap().import(std).unwrap();
+    let builder = SystemBuilder::new()
+        .import(lib)
+        .unwrap()
+        .import(std)
+        .unwrap();
     builder.finalize().unwrap_or_else(|errors| {
         for err in errors {
             eprintln!("Error: {err}");
@@ -86,12 +90,21 @@ fn armor_error_cases() {
     let std = std_stl();
     let valid = std.to_ascii_armored_string();
 
-    let no_id: String =
-        valid.lines().filter(|line| !line.starts_with("Id:")).collect::<Vec<_>>().join("\n");
-    assert!(matches!(TypeLib::from_ascii_armored_str(&no_id), Err(StrictArmorError::MissedId)));
+    let no_id: String = valid
+        .lines()
+        .filter(|line| !line.starts_with("Id:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(matches!(
+        TypeLib::from_ascii_armored_str(&no_id),
+        Err(StrictArmorError::MissedId)
+    ));
 
-    let dup_id_values =
-        valid.replacen(&format!("Id: {}", std.id()), &format!("Id: {}, {}", std.id(), std.id()), 1);
+    let dup_id_values = valid.replacen(
+        &format!("Id: {}", std.id()),
+        &format!("Id: {}, {}", std.id(), std.id()),
+        1,
+    );
     assert!(matches!(
         TypeLib::from_ascii_armored_str(&dup_id_values),
         Err(StrictArmorError::MultipleIds)
@@ -107,7 +120,10 @@ fn armor_error_cases() {
         Err(StrictArmorError::MismatchedId { .. })
     ));
 
-    let checksum_line = valid.lines().find(|line| line.starts_with("Check-SHA256: ")).unwrap();
+    let checksum_line = valid
+        .lines()
+        .find(|line| line.starts_with("Check-SHA256: "))
+        .unwrap();
     let checksum = checksum_line.trim_start_matches("Check-SHA256: ");
     let corrupted = if checksum.starts_with('0') { "1" } else { "0" };
     let bad_checksum_line = format!("Check-SHA256: {corrupted}{}", &checksum[1..]);
@@ -137,8 +153,14 @@ fn golden_stl_and_sta_parity() {
     assert_eq!(std_bytes.as_slice(), expected_std_stl.as_slice());
 
     let expected_std_sta = fs::read_to_string("stl/Std@0.1.0.sta").unwrap();
-    assert_eq!(format!("{}\n", std.to_ascii_armored_string()), expected_std_sta);
-    assert_eq!(TypeLib::from_ascii_armored_str(&expected_std_sta).unwrap(), std);
+    assert_eq!(
+        format!("{}\n", std.to_ascii_armored_string()),
+        expected_std_sta
+    );
+    assert_eq!(
+        TypeLib::from_ascii_armored_str(&expected_std_sta).unwrap(),
+        std
+    );
 
     let st = strict_types_stl();
     let st_bytes = st.to_strict_serialized::<U24MAX>().unwrap();
@@ -146,27 +168,53 @@ fn golden_stl_and_sta_parity() {
     assert_eq!(st_bytes.as_slice(), expected_st_stl.as_slice());
 
     let expected_st_sta = fs::read_to_string("stl/StrictTypes@0.1.0.sta").unwrap();
-    assert_eq!(format!("{}\n", st.to_ascii_armored_string()), expected_st_sta);
-    assert_eq!(TypeLib::from_ascii_armored_str(&expected_st_sta).unwrap(), st);
+    assert_eq!(
+        format!("{}\n", st.to_ascii_armored_string()),
+        expected_st_sta
+    );
+    assert_eq!(
+        TypeLib::from_ascii_armored_str(&expected_st_sta).unwrap(),
+        st
+    );
 
     let out_dir = env::temp_dir().join(format!("strict-types-golden-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out_dir);
     fs::create_dir_all(&out_dir).unwrap();
 
     for fmt in [StlFormat::Binary, StlFormat::Armored, StlFormat::Source] {
-        std.serialize(fmt, Some(&out_dir), "0.1.0", Some(STD_HEADER)).unwrap();
-        st.serialize(fmt, Some(&out_dir), "0.1.0", Some(ST_HEADER)).unwrap();
+        std.serialize(fmt, Some(&out_dir), "0.1.0", Some(STD_HEADER))
+            .unwrap();
+        st.serialize(fmt, Some(&out_dir), "0.1.0", Some(ST_HEADER))
+            .unwrap();
     }
 
-    assert_eq!(fs::read(out_dir.join("Std@0.1.0.stl")).unwrap(), expected_std_stl);
-    assert_eq!(fs::read_to_string(out_dir.join("Std@0.1.0.sta")).unwrap(), expected_std_sta);
+    assert_eq!(
+        fs::read(out_dir.join("Std@0.1.0.stl")).unwrap(),
+        expected_std_stl
+    );
+    assert_eq!(
+        fs::read_to_string(out_dir.join("Std@0.1.0.sta")).unwrap(),
+        expected_std_sta
+    );
     let expected_std_sty = fs::read_to_string("stl/Std@0.1.0.sty").unwrap();
-    assert_eq!(fs::read_to_string(out_dir.join("Std@0.1.0.sty")).unwrap(), expected_std_sty);
+    assert_eq!(
+        fs::read_to_string(out_dir.join("Std@0.1.0.sty")).unwrap(),
+        expected_std_sty
+    );
 
-    assert_eq!(fs::read(out_dir.join("StrictTypes@0.1.0.stl")).unwrap(), expected_st_stl);
-    assert_eq!(fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sta")).unwrap(), expected_st_sta);
+    assert_eq!(
+        fs::read(out_dir.join("StrictTypes@0.1.0.stl")).unwrap(),
+        expected_st_stl
+    );
+    assert_eq!(
+        fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sta")).unwrap(),
+        expected_st_sta
+    );
     let expected_st_sty = fs::read_to_string("stl/StrictTypes@0.1.0.sty").unwrap();
-    assert_eq!(fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sty")).unwrap(), expected_st_sty);
+    assert_eq!(
+        fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sty")).unwrap(),
+        expected_st_sty
+    );
 
     fs::remove_dir_all(&out_dir).unwrap();
 }
@@ -186,9 +234,10 @@ fn symbolic_serialize_and_display_formatting() {
 
     let std_lib = std_stl();
     let std_disp = format!("{std_lib}");
-    assert!(
-        std_disp.starts_with(&format!("typelib Std -- {}\n\n-- no dependencies\n\n", std_lib.id()))
-    );
+    assert!(std_disp.starts_with(&format!(
+        "typelib Std -- {}\n\n-- no dependencies\n\n",
+        std_lib.id()
+    )));
     assert!(!std_disp.contains("@mnemonic("));
     assert!(format!("{std_lib:24}").contains("data Bool                     : false | true"));
 

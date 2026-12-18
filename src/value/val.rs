@@ -25,10 +25,10 @@
 
 use core::fmt::Debug;
 
+use amplify::Wrapper;
 use amplify::hex::ToHex;
 // use amplify::num::apfloat::ieee;
-use amplify::num::{i1024, u1024, u24, u40, u48, u56};
-use amplify::Wrapper;
+use amplify::num::{i1024, u24, u40, u48, u56, u1024};
 use indexmap::IndexMap;
 
 use crate::{FieldName, StrictEnum, VariantName};
@@ -174,7 +174,9 @@ macro_rules! svtable {
     };
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, Display, From)]
+#[derive(
+    Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, Display, From
+)]
 #[display(inner)]
 #[cfg_attr(
     feature = "serde",
@@ -235,7 +237,8 @@ impl StrictNum {
         let StrictNum::Uint(v) = self else {
             panic!("StrictNum expected to be an unsigned 128-bit integer");
         };
-        v.try_into().expect("StrictNum is too large for the selected uint representation")
+        v.try_into()
+            .expect("StrictNum is too large for the selected uint representation")
     }
 }
 
@@ -406,7 +409,12 @@ impl StrictVal {
         StrictVal::Tuple(fields.into_iter().map(|v| v.into()).collect())
     }
     pub fn struc(fields: impl IntoIterator<Item = (&'static str, impl Into<StrictVal>)>) -> Self {
-        StrictVal::Struct(fields.into_iter().map(|(n, v)| (fname!(n), v.into())).collect())
+        StrictVal::Struct(
+            fields
+                .into_iter()
+                .map(|(n, v)| (fname!(n), v.into()))
+                .collect(),
+        )
     }
     pub fn enumer(tag: impl Into<EnumTag>) -> Self { StrictVal::Enum(tag.into()) }
     pub fn bool(v: bool) -> Self { StrictVal::enumer(v as u8) }
@@ -424,7 +432,12 @@ impl StrictVal {
     pub fn map(
         items: impl IntoIterator<Item = (impl Into<StrictVal>, impl Into<StrictVal>)>,
     ) -> Self {
-        StrictVal::Map(items.into_iter().map(|(n, v)| (n.into(), v.into())).collect())
+        StrictVal::Map(
+            items
+                .into_iter()
+                .map(|(n, v)| (n.into(), v.into()))
+                .collect(),
+        )
     }
 
     pub fn skip_wrapper(&self) -> &StrictVal {

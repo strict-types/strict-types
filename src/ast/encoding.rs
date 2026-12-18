@@ -27,8 +27,8 @@ use amplify::confined::{Confined, TinyOrdMap};
 
 use crate::ast::{TypeRef, UnionVariants};
 use crate::{
-    DecodeError, IoError, ReadRaw, StrictDecode, StrictDumb, StrictEncode, StrictProduct,
-    StrictTuple, StrictType, TypedWrite, Variant, VariantName, WriteRaw, STRICT_TYPES_LIB,
+    DecodeError, IoError, ReadRaw, STRICT_TYPES_LIB, StrictDecode, StrictDumb, StrictEncode,
+    StrictProduct, StrictTuple, StrictType, TypedWrite, Variant, VariantName, WriteRaw,
 };
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -80,7 +80,10 @@ impl<Ref: TypeRef> StrictDecode for UnionVariants<Ref> {
         let map = TinyOrdMap::<u8, VariantInfo<Ref>>::strict_decode(reader)?;
         let mut set = BTreeMap::new();
         for (tag, info) in map {
-            if set.insert(Variant::named(tag, info.name), info.ty).is_some() {
+            if set
+                .insert(Variant::named(tag, info.name), info.ty)
+                .is_some()
+            {
                 return Err(DecodeError::RepeatedMapValue);
             }
         }

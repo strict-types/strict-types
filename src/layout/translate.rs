@@ -40,7 +40,10 @@ impl TypeInfo {
 
         let mut attributes = vec![];
         let mut comment = None;
-        let name = fqn.as_ref().map(|f| f.name.clone()).unwrap_or_else(|| tn!("_"));
+        let name = fqn
+            .as_ref()
+            .map(|f| f.name.clone())
+            .unwrap_or_else(|| tn!("_"));
         let fqn = fqn.as_ref().map(|f| f.name.to_string());
         let subject = match item {
             Some(ItemCase::UnnamedField(pos)) => {

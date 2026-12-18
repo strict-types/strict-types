@@ -34,12 +34,14 @@ use crate::ast::ty::{Field, UnionVariants, UnnamedFields};
 use crate::ast::{EnumVariants, NamedFields, PrimitiveRef};
 use crate::typelib::LibSubref;
 use crate::{
-    Cls, CommitConsume, FieldName, LibName, Sizing, TranspileRef, Ty, TypeName, TypeRef, Variant,
-    VariantName, STRICT_TYPES_LIB,
+    Cls, CommitConsume, FieldName, LibName, STRICT_TYPES_LIB, Sizing, TranspileRef, Ty, TypeName,
+    TypeRef, Variant, VariantName,
 };
 
 /// Semantic type id, which commits to the type memory layout, name and field/variant names.
-#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
+#[derive(
+    Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From
+)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]

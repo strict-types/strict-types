@@ -28,13 +28,17 @@ use std::fmt::{self, Display, Formatter};
 use amplify::confined::{SmallVec, TinyBlob, TinyString};
 
 use crate::value::{EnumTag, StrictNum};
-use crate::{FieldName, StrictVal, STRICT_TYPES_LIB};
+use crate::{FieldName, STRICT_TYPES_LIB, StrictVal};
 
 // TODO: Convert into `StrictKey` and use in `StrictVal::Map` for key value repr.
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::Number(strict_dumb!()), crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 #[non_exhaustive]
 pub enum KeyStep {
     #[from]
@@ -91,7 +95,11 @@ impl Display for KeyStep {
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::UnnamedField(strict_dumb!()), crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub enum Step {
     #[display(".{0}")]
     #[from]
@@ -109,7 +117,9 @@ pub enum Step {
     Key(KeyStep),
 }
 
-#[derive(Wrapper, WrapperMut, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From)]
+#[derive(
+    Wrapper, WrapperMut, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
+)]
 #[wrapper(Deref)]
 #[wrapper_mut(DerefMut)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
@@ -172,9 +182,9 @@ impl StrictVal {
                 Err(PathError::FieldNoOutOfBounds(*no, fields.len()))
             }
             (StrictVal::Tuple(fields), Some(Step::UnnamedField(no))) => Ok(&fields[*no as usize]),
-            (StrictVal::Struct(fields), Some(Step::NamedField(name))) => {
-                fields.get(name).ok_or(PathError::UnknownFieldName(name.clone()))
-            }
+            (StrictVal::Struct(fields), Some(Step::NamedField(name))) => fields
+                .get(name)
+                .ok_or(PathError::UnknownFieldName(name.clone())),
             (StrictVal::List(items) | StrictVal::Set(items), Some(Step::Index(idx)))
                 if *idx as usize >= items.len() =>
             {

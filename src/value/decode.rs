@@ -67,7 +67,9 @@ impl SymbolicSys {
         data: &[u8],
     ) -> Result<TypedVal, Error> {
         let spec = spec.into();
-        let sem_id = self.to_sem_id(spec.clone()).ok_or(Error::TypeAbsent(spec))?;
+        let sem_id = self
+            .to_sem_id(spec.clone())
+            .ok_or(Error::TypeAbsent(spec))?;
         self.as_types().strict_deserialize_type(sem_id, data)
     }
 
@@ -77,7 +79,9 @@ impl SymbolicSys {
         d: &mut impl ReadRaw,
     ) -> Result<TypedVal, Error> {
         let spec = spec.into();
-        let sem_id = self.to_sem_id(spec.clone()).ok_or(Error::TypeAbsent(spec))?;
+        let sem_id = self
+            .to_sem_id(spec.clone())
+            .ok_or(Error::TypeAbsent(spec))?;
         self.as_types().strict_read_type(sem_id, d)
     }
 }
@@ -128,7 +132,9 @@ impl TypeSystem {
         mut d: &mut impl ReadRaw,
     ) -> Result<TypedVal, Error> {
         let spec = TypeSpec::from(sem_id);
-        let ty = self.find(sem_id).ok_or_else(|| Error::TypeAbsent(spec.clone()))?;
+        let ty = self
+            .find(sem_id)
+            .ok_or_else(|| Error::TypeAbsent(spec.clone()))?;
 
         let mut reader = StrictReader::with(d);
 
@@ -281,7 +287,9 @@ impl TypeSystem {
             // Fixed-size arrays:
             Ty::Array(ty, len) if ty.is_byte() => {
                 let d = reader.unbox();
-                let buf = d.read_raw::<MAX16>(*len as usize).map_err(DecodeError::from)?;
+                let buf = d
+                    .read_raw::<MAX16>(*len as usize)
+                    .map_err(DecodeError::from)?;
                 StrictVal::Bytes(Blob(buf))
             }
             Ty::Array(ty, len) => {
@@ -482,14 +490,21 @@ mod test {
             .transpile::<AsciiMsg>()
             .compile()
             .unwrap();
-        let sys =
-            SystemBuilder::new().import(lib).unwrap().import(std).unwrap().finalize().unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .import(std)
+            .unwrap()
+            .finalize()
+            .unwrap();
         let msg = AsciiMsg {
             text: TinyAscii::try_from_str("hello\tascii").unwrap(),
             note: TinyString::try_from(s!("ok")).unwrap(),
         };
         let raw = msg.to_strict_serialized::<64>().unwrap();
-        let decoded = sys.strict_deserialize_type("TestAsciiVal.AsciiMsg", &raw).unwrap();
+        let decoded = sys
+            .strict_deserialize_type("TestAsciiVal.AsciiMsg", &raw)
+            .unwrap();
         assert_eq!(decoded.val, ston!(text "hello\tascii", note "ok"));
 
         // Direct Ty::UnicodeChar 1..=4 byte scalar decoding & invalid UTF-8 rejection
@@ -498,7 +513,9 @@ mod test {
         for ch in ['A', 'ñ', '€', '🦀'] {
             let mut buf = [0u8; 4];
             let encoded = ch.encode_utf8(&mut buf);
-            let got = ts.strict_deserialize_type(u_id, encoded.as_bytes()).unwrap();
+            let got = ts
+                .strict_deserialize_type(u_id, encoded.as_bytes())
+                .unwrap();
             assert_eq!(got.val, StrictVal::String(ch.to_string()));
         }
         let mut bad = StrictReader::in_memory::<8>([0xFFu8]);
