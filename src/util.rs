@@ -417,7 +417,7 @@ pub mod strict_armor {
 
                 fn to_ascii_armored_data(&self) -> Vec<u8> {
                     use $crate::StrictSerialize as _;
-                    self.to_strict_serialized::<{ ::amplify::confined::U24MAX }>()
+                    self.to_strict_serialized()
                         .expect("data too large for ASCII armoring")
                         .release()
                 }
@@ -441,9 +441,8 @@ pub mod strict_armor {
                         .map_err($crate::StrictArmorError::from)?;
                     let data = ::amplify::confined::Confined::try_from(data)
                         .map_err($crate::StrictArmorError::from)?;
-                    let mut me =
-                        Self::from_strict_serialized::<{ ::amplify::confined::U24MAX }>(data)
-                            .map_err($crate::StrictArmorError::from)?;
+                    let mut me = Self::from_strict_serialized(data)
+                        .map_err($crate::StrictArmorError::from)?;
                     <$ty as $crate::StrictArmor>::parse_armor_headers(&mut me, headers)?;
                     let actual = <$ty as $crate::StrictArmor>::armor_id(&me);
                     if expected != actual {

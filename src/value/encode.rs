@@ -29,8 +29,8 @@ use amplify::num::u24;
 use crate::typify::TypedVal;
 use crate::value::{EnumTag, StrictNum};
 use crate::{
-    IoError, Primitive, SemId, SerializeError, Sizing, StrictEncode, StrictSerialize, StrictType,
-    StrictVal, Ty, TypeName, TypeSystem, TypedWrite, WriteRaw,
+    IoError, MaxLen, Primitive, SemId, SerializeError, Sizing, StrictEncode, StrictSerialize,
+    StrictType, StrictVal, Ty, TypeName, TypeSystem, TypedWrite, WriteRaw,
 };
 
 #[derive(Clone, Debug)]
@@ -51,7 +51,9 @@ impl<const MAX_LEN: usize> StrictEncode for SerializedType<MAX_LEN> {
         Ok(writer)
     }
 }
-impl<const MAX_LEN: usize> StrictSerialize for SerializedType<MAX_LEN> {}
+impl<const MAX_LEN: usize> StrictSerialize for SerializedType<MAX_LEN> {
+    type MaxLen = MaxLen<MAX_LEN>;
+}
 
 impl TypeSystem {
     pub fn strict_serialize_value<const MAX_LEN: usize>(
@@ -199,20 +201,20 @@ impl TypeSystem {
 
             (StrictVal::String(s), Ty::List(_, sizing)) => {
                 let bytes_count = sizing.byte_size();
-                let le_bytes = &s.len().to_le_bytes()[0..bytes_count];
+                let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 writer.write_all(s.as_bytes())?;
             }
             (StrictVal::Bytes(s), Ty::List(_, sizing)) => {
                 let bytes_count = sizing.byte_size();
-                let le_bytes = &s.len().to_le_bytes()[0..bytes_count];
+                let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 writer.write_all(s)?;
             }
             (StrictVal::List(list), Ty::List(sem_id, sizing))
             | (StrictVal::Set(list), Ty::Set(sem_id, sizing)) => {
                 let bytes_count = sizing.byte_size();
-                let le_bytes = &list.len().to_le_bytes()[0..bytes_count];
+                let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 for val in list {
                     self.strict_write_val(val, *sem_id, writer)?;
@@ -220,7 +222,7 @@ impl TypeSystem {
             }
             (StrictVal::Map(list), Ty::Map(key_id, sem_id, sizing)) => {
                 let bytes_count = sizing.byte_size();
-                let le_bytes = &list.len().to_le_bytes()[0..bytes_count];
+                let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 for (key, val) in list {
                     self.strict_write_val(key, *key_id, writer)?;
@@ -237,7 +239,7 @@ impl TypeSystem {
                     .expect("checked above");
                 let bytes_count = sizing.byte_size();
                 debug_assert!(s.len() <= sizing.max as usize);
-                let le_bytes = &s.len().to_le_bytes()[0..bytes_count];
+                let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 writer.write_all(s.as_bytes())?;
             }

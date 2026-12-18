@@ -205,10 +205,7 @@ mod test {
 
         use amplify::confined::{self, SmallVec, TinyBlob, TinyString};
 
-        use crate::{
-            LibBuilder, Primitive, SemId, StrictDeserialize, StrictSerialize, StrictVal,
-            SystemBuilder, Ty,
-        };
+        use crate::{LibBuilder, Primitive, SemId, StrictSerialize, StrictVal, SystemBuilder, Ty};
 
         #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
         #[derive(StrictType, StrictEncode, StrictDecode)]
@@ -224,8 +221,14 @@ mod test {
         #[strict_type(lib = "Test", crate)]
         struct Tuple(TinyString, i16, TinyString);
         #[derive(Default)]
-        #[derive(StrictType, StrictEncode, StrictDecode)]
-        #[strict_type(lib = "Test", crate)]
+        #[derive(
+            StrictType,
+            StrictEncode,
+            StrictDecode,
+            StrictSerialize,
+            StrictDeserialize
+        )]
+        #[strict_type(lib = "Test", max_len = confined::U16MAX, crate)]
         struct Test {
             name: TinyString,
             option: Option<u8>,
@@ -234,8 +237,6 @@ mod test {
             list: SmallVec<u16>,
             tuple: Tuple,
         }
-        impl StrictSerialize for Test {}
-        impl StrictDeserialize for Test {}
 
         let lib = LibBuilder::with(libname!("Test"), iter::empty())
             .transpile::<Test>()
@@ -261,9 +262,7 @@ mod test {
         eprintln!("{}", Ty::<SemId>::Primitive(Primitive::BYTE).is_byte());
 
         let strct = Test::default();
-        let blob = strct
-            .to_strict_serialized::<{ confined::U16MAX }>()
-            .unwrap();
+        let blob = strct.to_strict_serialized().unwrap();
         let typed = sys
             .strict_deserialize_type("Test.Test", blob.as_slice())
             .unwrap();

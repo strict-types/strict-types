@@ -476,7 +476,7 @@ mod test {
         let value =
             ston!(name "Some name", ticker svnewtype!("TICK"), precision svenum!(twoDecimals));
 
-        let data = nominal.to_strict_serialized::<{ usize::MAX }>().unwrap();
+        let data = nominal.to_strict_serialized().unwrap();
         let mut reader = StrictReader::in_memory::<MAX32>(data);
         let loaded = sys
             .strict_read_type("TestLib.Nominal", &mut reader)

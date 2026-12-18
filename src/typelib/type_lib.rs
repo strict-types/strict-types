@@ -275,8 +275,14 @@ impl Display for Dependency {
 pub type TypeMap = NonEmptyOrdMap<TypeName, Ty<LibRef>, { u16::MAX as usize }>;
 
 #[derive(Clone, Eq, PartialEq, Debug)]
-#[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+#[derive(
+    StrictType,
+    StrictEncode,
+    StrictDecode,
+    StrictSerialize,
+    StrictDeserialize
+)]
+#[strict_type(lib = STRICT_TYPES_LIB, max_len = amplify::confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeLib {
     pub name: LibName,

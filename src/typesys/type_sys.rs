@@ -32,9 +32,7 @@ use amplify::confined::{self, Confined, MediumOrdMap};
 use amplify::num::u24;
 
 use crate::ast::UnnamedFields;
-use crate::{
-    LibName, STRICT_TYPES_LIB, SemId, Sizing, StrictDeserialize, StrictSerialize, Ty, TypeName,
-};
+use crate::{LibName, STRICT_TYPES_LIB, SemId, Sizing, Ty, TypeName};
 
 #[derive(
     Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, Error
@@ -113,13 +111,16 @@ impl SymTy {
 /// - Type system is complete (i.e. no type references a type which is not a part of the system).
 #[derive(Wrapper, Clone, Eq, PartialEq, Debug, Default, From)]
 #[wrapper(Deref)]
-#[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+#[derive(
+    StrictType,
+    StrictEncode,
+    StrictDecode,
+    StrictSerialize,
+    StrictDeserialize
+)]
+#[strict_type(lib = STRICT_TYPES_LIB, max_len = confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeSystem(MediumOrdMap<SemId, Ty<SemId>>);
-
-impl StrictSerialize for TypeSystem {}
-impl StrictDeserialize for TypeSystem {}
 
 impl TypeSystem {
     pub fn new() -> Self { Self::default() }

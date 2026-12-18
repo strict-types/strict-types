@@ -56,9 +56,13 @@ pub use alloc::{format as __format, vec as __vec};
 pub use strict_encoding;
 
 pub mod derive {
-    pub use strict_types_derive::{StrictDecode, StrictDumb, StrictEncode, StrictType};
+    pub use strict_types_derive::{
+        StrictDecode, StrictDeserialize, StrictDumb, StrictEncode, StrictSerialize, StrictType,
+    };
 }
-pub use strict_types_derive::{StrictDecode, StrictDumb, StrictEncode, StrictType};
+pub use strict_types_derive::{
+    StrictDecode, StrictDeserialize, StrictDumb, StrictEncode, StrictSerialize, StrictType,
+};
 
 #[macro_use]
 mod macros;
@@ -89,7 +93,8 @@ pub use builder::{
 pub use ident::{FieldName, IDENT_MAX_LEN, Ident, LibName, TypeName, VariantName};
 pub use primitives::{NumCls, NumInfo, NumSize, Primitive};
 pub use strict_encoding::traits::{
-    ReadRaw, StrictDecode, StrictDeserialize, StrictEncode, StrictSerialize, WriteRaw,
+    MaxLen, ReadRaw, SerializedBytes, StrictDecode, StrictDeserialize, StrictEncode, StrictMaxLen,
+    StrictSerialize, WriteRaw,
 };
 pub use strict_encoding::{
     DecodeError, DecodeRawLe, DeserializeError, IoError, SerializeError, StrictReader, StrictWriter,

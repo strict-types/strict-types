@@ -622,6 +622,8 @@ name = "strict_encoding"
 version = "3.0.0-beta.1"
 dependencies = [
  "amplify 5.0.0-beta.5",
+ "amplify_io",
+ "confined_io",
  "strict_encoding_derive",
 ]
 

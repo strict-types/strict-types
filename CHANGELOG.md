@@ -11,8 +11,10 @@ Release v3.0.0-beta.1
   `amplify::stringly` conversions)
 - Replace `TypedWrite::register_rstring` with `TypedWrite::register_ascii` supporting both
   homogeneous list and heterogeneous leading/continuation charset layouts
-- Infer minimal generic `where` bounds across `StrictDumb`, `StrictType`, `StrictEncode`, and
-  `StrictDecode` derives and emit deterministic type names in decode errors
+- Infer minimal generic `where` bounds across `StrictDumb`, `StrictType`, `StrictEncode`,
+  `StrictDecode`, `StrictSerialize`, and `StrictDeserialize` derives, support container-level
+  `max_len` trait-bound serialization (`MaxLen`), and emit deterministic static type names in
+  decode errors
 - Regenerate `Std@0.1.0` and `StrictTypes@0.1.0` STL and Vesper artifacts
 
 

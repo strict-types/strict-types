@@ -39,8 +39,14 @@ use crate::{
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
 
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
-#[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+#[derive(
+    StrictType,
+    StrictEncode,
+    StrictDecode,
+    StrictSerialize,
+    StrictDeserialize
+)]
+#[strict_type(lib = STRICT_TYPES_LIB, max_len = amplify::confined::U24MAX, crate)]
 #[cfg_attr(
     feature = "serde",
     derive(Serialize, Deserialize),
@@ -162,33 +168,27 @@ fn encode_embedded_ty(
 }
 
 trait DynReadRaw {
-    fn read_erased(&mut self, len: usize, max_len: usize) -> Result<Vec<u8>, IoError>;
+    fn read_erased_buf(&mut self, buf: &mut [u8], max_len: usize) -> Result<(), IoError>;
 }
 
 struct ReadRawAdapter<'a, R: ?Sized>(&'a mut R);
 
 impl<R: ReadRaw + ?Sized> DynReadRaw for ReadRawAdapter<'_, R> {
-    fn read_erased(&mut self, len: usize, max_len: usize) -> Result<Vec<u8>, IoError> {
-        if len > max_len {
+    fn read_erased_buf(&mut self, buf: &mut [u8], max_len: usize) -> Result<(), IoError> {
+        if buf.len() > max_len {
             return Err(amplify::io::ConfinedIoError::Oversize {
-                count: len,
+                count: buf.len(),
                 max: max_len,
             }
             .into());
         }
-        self.0.read_raw::<{ amplify::confined::U64MAX }>(len)
+        self.0.read_raw_buf::<{ amplify::confined::U64MAX }>(buf)
     }
 }
 
 impl ReadRaw for &mut dyn DynReadRaw {
-    fn read_raw<const MAX_LEN: usize>(&mut self, len: usize) -> Result<Vec<u8>, IoError> {
-        (*self).read_erased(len, MAX_LEN)
-    }
-
-    fn read_raw_array<const LEN: usize>(&mut self) -> Result<[u8; LEN], IoError> {
-        let vec = (*self).read_erased(LEN, LEN)?;
-        <[u8; LEN]>::try_from(vec)
-            .map_err(|_| IoError::from_kind(amplify::io::ErrorKind::UnexpectedEof))
+    fn read_raw_buf<const MAX_LEN: usize>(&mut self, buf: &mut [u8]) -> Result<(), IoError> {
+        (*self).read_erased_buf(buf, MAX_LEN)
     }
 }
 
@@ -229,7 +229,7 @@ impl StrictDecode for TranspileRef {
             }
             1 => TypeName::strict_decode(reader).map(Self::Named),
             2 => SymbolRef::strict_decode(reader).map(Self::Extern),
-            wrong => Err(DecodeError::UnionTagNotKnown(s!("TranspileRef"), wrong)),
+            wrong => Err(DecodeError::UnionTagNotKnown("TranspileRef", wrong)),
         }
     }
 }

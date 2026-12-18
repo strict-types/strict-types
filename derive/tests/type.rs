@@ -26,7 +26,6 @@
 
 mod common;
 
-use amplify::confined::small_vec;
 use strict_types::{
     IoError, LIB_EMBEDDED, LibBuilder, StrictDecode, StrictDeserialize, StrictDumb, StrictEncode,
     StrictSerialize, StrictStruct, StrictSum, StrictTuple, StrictType, TranspileRef, Ty,
@@ -119,16 +118,20 @@ fn rename_field() -> common::Result {
 #[test]
 fn skip_field() -> common::Result {
     #[derive(Clone, PartialEq, Eq, Debug, Default)]
-    #[derive(StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB)]
+    #[derive(
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, max_len = 16)]
     struct Struct {
         must_camelize: u8,
 
         #[strict_type(skip)]
         wrong_name: u8,
     }
-    impl StrictSerialize for Struct {}
-    impl StrictDeserialize for Struct {}
 
     assert_eq!(Struct::ALL_FIELDS, &["mustCamelize"]);
 
@@ -136,17 +139,12 @@ fn skip_field() -> common::Result {
         must_camelize: 2,
         wrong_name: 3,
     };
-    assert_eq!(
-        val.to_strict_serialized::<{ usize::MAX }>()
-            .unwrap()
-            .as_slice(),
-        &[2]
-    );
+    assert_eq!(val.to_strict_serialized().unwrap().as_slice(), &[2]);
     let val = Struct {
         must_camelize: 2,
         wrong_name: 0,
     };
-    assert_eq!(Struct::from_strict_serialized(small_vec![2]).unwrap(), val);
+    assert_eq!(Struct::from_strict_serialized_slice(&[2]).unwrap(), val);
 
     Ok(())
 }
@@ -176,18 +174,22 @@ fn rename_variant() -> common::Result {
 #[test]
 fn skip_tuple_field() -> common::Result {
     #[derive(Clone, PartialEq, Eq, Debug, Default)]
-    #[derive(StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB)]
+    #[derive(
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, max_len = 16)]
     struct TupleSkip(u8, #[strict_type(skip)] u32, u16);
-    impl StrictSerialize for TupleSkip {}
-    impl StrictDeserialize for TupleSkip {}
 
     assert_eq!(TupleSkip::FIELD_COUNT, 2);
 
     let val = TupleSkip(7, 0xDEAD_BEEF, 0x0102);
-    let bytes = val.to_strict_serialized::<16>().unwrap();
+    let bytes = val.to_strict_serialized().unwrap();
     assert_eq!(bytes.as_slice(), &[7, 0x02, 0x01]);
-    let decoded = TupleSkip::from_strict_serialized::<16>(bytes).unwrap();
+    let decoded = TupleSkip::from_strict_serialized(bytes).unwrap();
     assert_eq!(decoded, TupleSkip(7, 0, 0x0102));
 
     Ok(())
@@ -438,43 +440,50 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
     let _ = sym2.compile().unwrap();
 
     #[derive(Clone, PartialEq, Eq, Debug)]
-    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB)]
-    struct DefaultCrateAllFour {
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, max_len = 16)]
+    struct DefaultCrateAllSix {
         a: u8,
         #[strict_type(dumb = 99)]
         b: u16,
     }
-    impl StrictSerialize for DefaultCrateAllFour {}
-    impl StrictDeserialize for DefaultCrateAllFour {}
 
-    let def_dumb = DefaultCrateAllFour::strict_dumb();
-    assert_eq!(def_dumb, DefaultCrateAllFour { a: 0, b: 99 });
-    let def_raw = def_dumb.to_strict_serialized::<16>().unwrap();
+    let def_dumb = DefaultCrateAllSix::strict_dumb();
+    assert_eq!(def_dumb, DefaultCrateAllSix { a: 0, b: 99 });
+    let def_raw = def_dumb.to_strict_serialized().unwrap();
     assert_eq!(
-        DefaultCrateAllFour::from_strict_serialized::<16>(def_raw).unwrap(),
+        DefaultCrateAllSix::from_strict_serialized(def_raw).unwrap(),
         def_dumb
     );
 
     #[derive(Clone, PartialEq, Eq, Debug)]
-    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB, crate = strict_types)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, crate = strict_types, max_len = 16)]
     #[strict_encoding(crate = strict_types::strict_encoding)]
     struct Coexist {
         a: u8,
         #[strict_type(dumb = 42)]
         b: u16,
     }
-    impl StrictSerialize for Coexist {}
-    impl StrictDeserialize for Coexist {}
 
     let dumb = Coexist::strict_dumb();
     assert_eq!(dumb, Coexist { a: 0, b: 42 });
-    let encoded = dumb.to_strict_serialized::<16>().unwrap();
-    assert_eq!(
-        Coexist::from_strict_serialized::<16>(encoded).unwrap(),
-        dumb
-    );
+    let encoded = dumb.to_strict_serialized().unwrap();
+    assert_eq!(Coexist::from_strict_serialized(encoded).unwrap(), dumb);
 
     Ok(())
 }

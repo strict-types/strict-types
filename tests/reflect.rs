@@ -26,13 +26,12 @@ extern crate strict_types;
 
 use std::{env, fs};
 
-use amplify::confined::U24MAX;
 use strict_types::armor::{ArmorParseError, AsciiArmor};
 use strict_types::stl::{std_stl, std_sym, strict_types_stl, strict_types_sym};
 use strict_types::typesys::SystemBuilder;
 use strict_types::{
-    LibBuilder, STRICT_TYPES_LIB, StlFormat, StrictArmorError, StrictSerialize, SymbolicSys,
-    TypeLib, TypeSystem,
+    LibBuilder, STRICT_TYPES_LIB, StlFormat, StrictArmorError, StrictDeserialize, StrictSerialize,
+    SymbolicSys, TypeLib, TypeSystem,
 };
 
 fn lib() -> TypeLib {
@@ -148,9 +147,14 @@ fn golden_stl_and_sta_parity() {
   License: Apache-2.0";
 
     let std = std_stl();
-    let std_bytes = std.to_strict_serialized::<U24MAX>().unwrap();
+    let std_bytes = std.to_strict_serialized().unwrap();
     let expected_std_stl = fs::read("stl/Std@0.1.0.stl").unwrap();
     assert_eq!(std_bytes.as_slice(), expected_std_stl.as_slice());
+    assert_eq!(std.strict_serialized_len().unwrap(), expected_std_stl.len());
+    assert_eq!(
+        TypeLib::from_strict_serialized_slice(&expected_std_stl).unwrap(),
+        std
+    );
 
     let expected_std_sta = fs::read_to_string("stl/Std@0.1.0.sta").unwrap();
     assert_eq!(
@@ -163,9 +167,14 @@ fn golden_stl_and_sta_parity() {
     );
 
     let st = strict_types_stl();
-    let st_bytes = st.to_strict_serialized::<U24MAX>().unwrap();
+    let st_bytes = st.to_strict_serialized().unwrap();
     let expected_st_stl = fs::read("stl/StrictTypes@0.1.0.stl").unwrap();
     assert_eq!(st_bytes.as_slice(), expected_st_stl.as_slice());
+    assert_eq!(st.strict_serialized_len().unwrap(), expected_st_stl.len());
+    assert_eq!(
+        TypeLib::from_strict_serialized_slice(&expected_st_stl).unwrap(),
+        st
+    );
 
     let expected_st_sta = fs::read_to_string("stl/StrictTypes@0.1.0.sta").unwrap();
     assert_eq!(

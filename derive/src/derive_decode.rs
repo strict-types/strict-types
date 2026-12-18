@@ -129,38 +129,23 @@ impl StrictDerive {
                             match tag {
                                 #( x if x == (Self::#var_name as u8) => ::core::result::Result::Ok(Self::#var_name), )*
                                 wrong => ::core::result::Result::Err(#crate_name::DecodeError::EnumTagNotKnown(
-                                    ::core::convert::From::from(#type_name),
+                                    #type_name,
                                     wrong,
                                 )),
                             }
                         }
                     }
                 }
-                ResolvedEnum::Associated {
-                    variants,
-                    const_check,
-                } => {
+                ResolvedEnum::Associated { variants } => {
                     let mut arms = Vec::with_capacity(variants.len());
                     for (var, tag) in variants {
                         let var_name = &var.name;
-                        let empty_ctor = match &var.fields {
-                            ParsedFields::Unit => Some(quote! { Self::#var_name }),
-                            ParsedFields::Unnamed(fields) if fields.is_empty() => {
-                                Some(quote! { Self::#var_name() })
-                            }
-                            ParsedFields::Named(fields) if fields.is_empty() => {
-                                Some(quote! { Self::#var_name {} })
-                            }
-                            _ => None,
-                        };
-                        if let Some(ctor) = empty_ctor {
-                            arms.push(quote! {
-                                #tag => ::core::result::Result::Ok(#ctor),
-                            });
-                            continue;
-                        }
                         let arm = match &var.fields {
-                            ParsedFields::Unit => unreachable!(),
+                            ParsedFields::Unit => {
+                                quote! {
+                                    #tag => ::core::result::Result::Ok(Self::#var_name),
+                                }
+                            }
                             ParsedFields::Unnamed(fields) => {
                                 let inner = derive_tuple_fields(
                                     fields,
@@ -191,13 +176,12 @@ impl StrictDerive {
                         fn strict_decode(
                             reader: &mut impl #crate_name::ReadRaw,
                         ) -> ::core::result::Result<Self, #crate_name::DecodeError> {
-                            #const_check
                             let tag = <u8 as #crate_name::StrictDecode>::strict_decode(reader)?;
                             match tag {
                                 #( #arms )*
                                 #[allow(unreachable_patterns)]
                                 wrong => ::core::result::Result::Err(#crate_name::DecodeError::UnionTagNotKnown(
-                                    ::core::convert::From::from(#type_name),
+                                    #type_name,
                                     wrong,
                                 )),
                             }

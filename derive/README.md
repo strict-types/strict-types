@@ -30,22 +30,26 @@ To use the library, reference [`strict_types`] in the `[dependencies]` section o
 strict_types = "3.0"
 ```
 
-This crate exports `StrictDumb`, `StrictType`, `StrictEncode`, and `StrictDecode` derivation macros
-(all defaulting the target crate path to `strict_types` when `crate` is omitted, so downstream
-crates depending only on [`strict_types`] can derive all four traits with `#[strict_type(lib = ...)]`
-and no `strict_encoding` dependency). Standalone binary-only crates using `strict_encoding` directly
-use [`strict_encoding_derive`], which defaults `crate` to `strict_encoding`.
+This crate exports `StrictDumb`, `StrictType`, `StrictEncode`, `StrictDecode`, `StrictSerialize`,
+and `StrictDeserialize` derivation macros (all defaulting the target crate path to `strict_types`
+when `crate` is omitted, so downstream crates depending only on [`strict_types`] can derive all six
+traits with `#[strict_type(lib = ..., max_len = ...)]` and no `strict_encoding` dependency).
+Standalone binary-only crates using `strict_encoding` directly use [`strict_encoding_derive`],
+which defaults `crate` to `strict_encoding`.
 
 ### Attributes
 
-`#[strict_type(...)]` (and optionally `#[strict_encoding(...)]` on `StrictEncode` / `StrictDecode`)
-customizes derivation at container, variant, and field levels:
+`#[strict_type(...)]` (and optionally `#[strict_encoding(...)]` on `StrictEncode` / `StrictDecode` /
+`StrictSerialize` / `StrictDeserialize`) customizes derivation at container, variant, and field
+levels:
 
 - **Container level**: `lib = ...` (required for `StrictType` / `StrictDumb`, optional for
-  `StrictEncode` / `StrictDecode`), `crate` / `crate = ...` (defaults to `strict_types` when
-  omitted, or `crate` when passed without `= ...`), `rename = "..."`, `dumb = ...`,
-  `tags = repr | order | custom` (required for enums), `into_u8`, and `try_from_u8` (for primitive
-  enums).
+  `StrictEncode` / `StrictDecode` / `StrictSerialize` / `StrictDeserialize`), `max_len = ...`
+  (required for `StrictSerialize` / `StrictDeserialize`; sets `type MaxLen = MaxLen<...>` and
+  verifies compile-time serialization/deserialization bound agreement), `crate` / `crate = ...`
+  (defaults to `strict_types` when omitted, or `crate` when passed without `= ...`),
+  `rename = "..."`, `dumb = ...`, `tags = repr | order | custom` (required for enums), `into_u8`,
+  and `try_from_u8` (for primitive enums).
 - **Variant level**: `tag = ...` (`u8` integer literal), `rename = "..."`, `dumb`.
 - **Field level**: `rename = "..."` (named fields), `dumb = ...`, `skip`.
 

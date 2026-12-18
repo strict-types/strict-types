@@ -48,7 +48,7 @@ mod test_helpers {
 
     use crate::stl::{std_stl, strict_types_stl};
     use crate::typesys::{SymbolicSys, SystemBuilder};
-    use crate::{Ident, LibBuilder, StrictDeserialize, StrictSerialize};
+    use crate::{Ident, LibBuilder};
 
     #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
@@ -62,16 +62,25 @@ mod test_helpers {
     }
 
     #[derive(Clone, Eq, PartialEq, Hash, Debug)]
-    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = "TestLib", dumb = { Nominal::with("DUMB", "Dumb", strict_dumb!()) }, crate)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(
+        lib = "TestLib",
+        dumb = { Nominal::with("DUMB", "Dumb", strict_dumb!()) },
+        max_len = 1024,
+        crate
+    )]
     pub struct Nominal {
         pub ticker: Ident,
         pub name: NonEmptyString<32>,
         pub precision: Precision,
     }
-
-    impl StrictSerialize for Nominal {}
-    impl StrictDeserialize for Nominal {}
 
     impl Nominal {
         pub fn with(ticker: &'static str, name: &'static str, precision: u8) -> Self {

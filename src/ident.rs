@@ -230,8 +230,14 @@ macro_rules! define_ident {
         impl StrictDecode for $ty {
             #[inline]
             fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
-                NonEmptyAscii::<IDENT_MAX_LEN, $c1, AlphaNumUnderscore>::strict_decode(reader)
-                    .map(Self::from)
+                let len = reader.read_raw_len::<IDENT_MAX_LEN>()?;
+                if len == 0 {
+                    return Err(confined::Error::Undersize { len: 0, min_len: 1 }.into());
+                }
+                let mut buf = [0u8; IDENT_MAX_LEN];
+                reader.read_raw_buf::<IDENT_MAX_LEN>(&mut buf[..len])?;
+                let s = AsciiStr::<$c1, AlphaNumUnderscore>::try_from_bytes(&buf[..len])?;
+                Ok(Self(Cow::Owned(s.as_str().to_owned())))
             }
         }
 

@@ -26,15 +26,9 @@ use std::io;
 use std::path::Path;
 
 use amplify::confined::U24MAX;
-use amplify::io::StdIo;
 use baid64::DisplayBaid64;
 
-use crate::{
-    StlFormat, StrictDeserialize, StrictEncode, StrictSerialize, StrictWriter, SymbolicLib, TypeLib,
-};
-
-impl StrictSerialize for TypeLib {}
-impl StrictDeserialize for TypeLib {}
+use crate::{StlFormat, StrictEncode, StrictWriter, SymbolicLib, TypeLib};
 
 impl TypeLib {
     pub fn serialize(
@@ -59,7 +53,7 @@ impl TypeLib {
 
         match format {
             StlFormat::Binary => {
-                self.strict_encode(StrictWriter::stream::<U24MAX>(StdIo::new(file)))?;
+                self.strict_write(StrictWriter::std_stream::<U24MAX>(file))?;
             }
             #[cfg(feature = "armor")]
             StlFormat::Armored => {
@@ -84,9 +78,6 @@ impl TypeLib {
         Ok(())
     }
 }
-
-impl StrictSerialize for SymbolicLib {}
-impl StrictDeserialize for SymbolicLib {}
 
 impl SymbolicLib {
     pub fn serialize(

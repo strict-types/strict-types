@@ -35,7 +35,6 @@ mod common;
 
 use std::num::NonZeroU16;
 
-use amplify::confined::small_vec;
 use strict_encoding_test::test_encoding_roundtrip;
 use strict_types::{
     DecodeError, DeserializeError, StrictDecode, StrictDeserialize, StrictDumb, StrictEncode,
@@ -52,18 +51,23 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
 
     test_encoding_roundtrip::<_, 8>(&BinaryOnly(0x0102, Vec::new()), [0x02, 0x01])?;
 
-    // Tuple struct with all four derives and omitted `crate`
+    // Tuple struct with all six derives and omitted `crate`
     #[derive(Clone, PartialEq, Eq, Debug)]
-    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, max_len = 16)]
     struct TupleSkip(
         #[strict_type(dumb = NonZeroU16::MIN)] NonZeroU16,
         #[strict_type(skip)] u32,
         #[strict_type(skip)] Vec<u8>,
         u8,
     );
-    impl StrictSerialize for TupleSkip {}
-    impl StrictDeserialize for TupleSkip {}
 
     let orig = TupleSkip(
         NonZeroU16::new(0x0102).unwrap(),
@@ -71,14 +75,19 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
         vec![1, 2],
         0x7F,
     );
-    let raw = orig.to_strict_serialized::<16>().unwrap();
+    assert_eq!(orig.strict_serialized_len().unwrap(), 3);
+    let raw = orig.to_strict_serialized().unwrap();
     assert_eq!(raw.as_slice(), &[0x02, 0x01, 0x7F]);
+    let expected = TupleSkip(NonZeroU16::new(0x0102).unwrap(), 0, Vec::new(), 0x7F);
+    assert_eq!(TupleSkip::from_strict_serialized(raw).unwrap(), expected);
+    let mut slice_buf = [0u8; 8];
+    let n = orig.strict_serialize_to_slice(&mut slice_buf).unwrap();
     assert_eq!(
-        TupleSkip::from_strict_serialized::<16>(raw).unwrap(),
-        TupleSkip(NonZeroU16::new(0x0102).unwrap(), 0, Vec::new(), 0x7F)
+        TupleSkip::from_strict_serialized_slice(&slice_buf[..n]).unwrap(),
+        expected
     );
 
-    // Primitive enum + Associated custom-tagged enum with all four derives and omitted `crate`
+    // Primitive enum + Associated custom-tagged enum with all derives and omitted `crate`
     #[derive(Copy, Clone, PartialEq, Eq, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
     #[strict_type(lib = TEST_LIB, tags = repr, into_u8, try_from_u8)]
@@ -93,10 +102,11 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
     let mut r = StrictReader::in_memory::<8>([9u8]);
     assert_eq!(
         Mode::strict_decode(&mut r),
-        Err(DecodeError::EnumTagNotKnown(String::from("Mode"), 9))
+        Err(DecodeError::EnumTagNotKnown("Mode", 9))
     );
 
-    // Generic union with inferred bounds (no Strict* or Default trait on UnencodedMarker!)
+    // Generic union with inferred bounds across all six derives (no Strict* or Default trait on
+    // UnencodedMarker!)
     #[derive(Copy, Clone, PartialEq, Eq, Debug)]
     struct UnencodedMarker;
 
@@ -104,8 +114,15 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
     struct SkippedOnly(u8);
 
     #[derive(Clone, PartialEq, Eq, Debug)]
-    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB, rename = "WireEnvelope", tags = custom)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, rename = "WireEnvelope", tags = custom, max_len = 32)]
     enum Envelope<T, Marker, S> {
         #[strict_type(tag = 0x10, dumb)]
         Ping,
@@ -120,8 +137,6 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
             skipped_default: S,
         },
     }
-    impl<T: StrictEncode, Marker, S> StrictSerialize for Envelope<T, Marker, S> {}
-    impl<T: StrictDecode, Marker, S: Default> StrictDeserialize for Envelope<T, Marker, S> {}
 
     assert_eq!(
         Envelope::<u16, UnencodedMarker, SkippedOnly>::strict_dumb(),
@@ -135,10 +150,10 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
         scratch: vec![99],
         skipped_default: SkippedOnly(7),
     };
-    let raw = env.to_strict_serialized::<32>().unwrap();
+    let raw = env.to_strict_serialized().unwrap();
     assert_eq!(raw.as_slice(), &[0x20, 1, 0x04, 0x03]);
     assert_eq!(
-        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized::<32>(raw).unwrap(),
+        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized(raw).unwrap(),
         Envelope::Data {
             mode: Mode::Fast,
             payload: 0x0304,
@@ -148,9 +163,9 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
         }
     );
     assert_eq!(
-        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized(small_vec![0x99]),
+        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized_slice(&[0x99]),
         Err(DeserializeError::Decode(DecodeError::UnionTagNotKnown(
-            String::from("WireEnvelope"),
+            "WireEnvelope",
             0x99,
         )))
     );
@@ -176,14 +191,19 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
         strict_types::derive::StrictDumb,
         strict_types::derive::StrictType,
         strict_types::derive::StrictEncode,
-        strict_types::derive::StrictDecode
+        strict_types::derive::StrictDecode,
+        strict_types::derive::StrictSerialize,
+        strict_types::derive::StrictDeserialize
     )]
-    #[strict_type(lib = TEST_LIB)]
+    #[strict_type(lib = TEST_LIB, max_len = 8)]
     struct ViaDeriveMod {
         val: u8,
     }
 
     test_encoding_roundtrip::<_, 8>(&ViaDeriveMod { val: 42 }, [42])?;
+    let via = ViaDeriveMod { val: 42 };
+    let via_raw = via.to_strict_serialized().unwrap();
+    assert_eq!(ViaDeriveMod::from_strict_serialized(via_raw).unwrap(), via);
 
     Ok(())
 }
@@ -201,9 +221,11 @@ mod no_prelude_hygiene {
         ::strict_types::StrictDumb,
         ::strict_types::StrictType,
         ::strict_types::StrictEncode,
-        ::strict_types::StrictDecode
+        ::strict_types::StrictDecode,
+        ::strict_types::StrictSerialize,
+        ::strict_types::StrictDeserialize
     )]
-    #[strict_type(lib = "HygienicLib")]
+    #[strict_type(lib = "HygienicLib", max_len = 8)]
     pub struct HygienicDefaultCrate {
         pub a: u8,
         #[strict_type(skip)]
@@ -220,5 +242,10 @@ fn no_implicit_prelude_default_strict_types_roundtrip() -> common::Result {
         skipped: 0,
     };
     test_encoding_roundtrip::<_, 8>(&item, [0x77])?;
+    let raw = item.to_strict_serialized().unwrap();
+    assert_eq!(
+        HygienicDefaultCrate::from_strict_serialized(raw).unwrap(),
+        item
+    );
     Ok(())
 }

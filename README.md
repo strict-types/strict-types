@@ -51,21 +51,24 @@ Starting with v3.0, type-system schema introspection and confined binary seriali
 separated:
 
 - **`strict_types`** (this repository): owns `StrictType`, `StrictDumb`,
-  `#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]` (via
-  [`strict_types_derive`](./derive), defaulting the target crate to `strict_types`), Strict Type
-  System AST metadata (`Ident`, `TypeName`, `FieldName`, `VariantName`, `LibName`, `Primitive`,
+  `#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode, StrictSerialize, StrictDeserialize)]`
+  (via [`strict_types_derive`](./derive), defaulting the target crate to `strict_types`), Strict
+  Type System AST metadata (`Ident`, `TypeName`, `FieldName`, `VariantName`, `LibName`, `Primitive`,
   `Sizing`, `Variant`), `Std` and `StrictTypes` STL schema building (`LibBuilder`, `TypeLib`,
   `SymbolicLib`, `TypeSystem`, `SymbolicSys`), semantic type commitments (`SemId`), `StrictVal`
   value reflection, `ConfinedAscii` / `AsciiCharset` standard-library integration, and `serde`
-  integration, while re-exporting `strict_encoding` binary serialization traits. Requires Rust
-  1.100.0 (MSRV, Rust 2024 edition).
-- **[`strict_encoding`](https://github.com/strict-types/strict-encoding)**: pure `no_std`-compatible
-  (requiring `alloc`), `unsafe`-forbidden deterministic and confined binary serialization
-  (`StrictEncode`, `StrictDecode`, `StrictSerialize`, `StrictDeserialize`, `StrictWriter`,
-  `StrictReader`, `WriteRaw`, `ReadRaw`, and `#[derive(StrictEncode, StrictDecode)]`).
+  integration, while re-exporting `strict_encoding` binary serialization traits (`StrictEncode`,
+  `StrictDecode`, `StrictSerialize`, `StrictDeserialize`, `MaxLen`, `StrictMaxLen`, and
+  `SerializedBytes`). Requires Rust 1.100.0 (MSRV, Rust 2024 edition).
+- **[`strict_encoding`](https://github.com/strict-types/strict-encoding)**: pure `no_std` and
+  `no_alloc` by default, `unsafe`-forbidden deterministic and confined binary serialization
+  (`StrictEncode`, `StrictDecode`, `StrictSerialize`, `StrictDeserialize`, `MaxLen`, `StrictWriter`,
+  `StrictReader`, `WriteRaw`, `ReadRaw`, and
+  `#[derive(StrictEncode, StrictDecode, StrictSerialize, StrictDeserialize)]`).
 
 Both derive crates share the `#[strict_type(...)]` attribute syntax, so types deriving
-`#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]` need only a single attribute.
+`#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode, StrictSerialize, StrictDeserialize)]`
+need only a single attribute.
 
 ### Feature flags
 

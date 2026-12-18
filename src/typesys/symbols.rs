@@ -31,22 +31,23 @@ use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 
 use crate::typesys::{SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree, translate};
 use crate::typify::TypeSpec;
-use crate::{
-    Dependency, STRICT_TYPES_LIB, SemId, StrictDeserialize, StrictSerialize, Translate, Ty,
-    TypeSystem,
-};
+use crate::{Dependency, STRICT_TYPES_LIB, SemId, Translate, Ty, TypeSystem};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
-#[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+#[derive(
+    StrictType,
+    StrictDumb,
+    StrictEncode,
+    StrictDecode,
+    StrictSerialize,
+    StrictDeserialize
+)]
+#[strict_type(lib = STRICT_TYPES_LIB, max_len = confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Symbols {
     libs: SmallOrdSet<Dependency>,
     symbols: MediumOrdSet<TypeSymbol>,
 }
-
-impl StrictSerialize for Symbols {}
-impl StrictDeserialize for Symbols {}
 
 impl Symbols {
     pub(crate) fn with(
@@ -120,16 +121,20 @@ impl Display for Symbols {
 
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[getter(prefix = "as_")]
-#[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+#[derive(
+    StrictType,
+    StrictDumb,
+    StrictEncode,
+    StrictDecode,
+    StrictSerialize,
+    StrictDeserialize
+)]
+#[strict_type(lib = STRICT_TYPES_LIB, max_len = confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SymbolicSys {
     pub(super) symbols: Symbols,
     types: TypeSystem,
 }
-
-impl StrictSerialize for SymbolicSys {}
-impl StrictDeserialize for SymbolicSys {}
 
 impl SymbolicSys {
     pub(crate) fn with(
