@@ -15,17 +15,45 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+defaults:
+  run:
+    working-directory: strict-types
+
 jobs:
   default:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --workspace
   no-default:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --workspace --no-default-features
   features:
@@ -33,9 +61,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [ armor, vesper, stl, serde ]
+        feature: [ armor, vesper, stl, serde, all ]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
       - name: Feature ${{matrix.feature}}
         run: cargo check --workspace --no-default-features --features=${{matrix.feature}}
@@ -49,6 +89,18 @@ jobs:
         os: [ ubuntu-22.04, ubuntu-latest, macos-13, macos-latest, windows-2022, windows-latest ]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
       - name: Platform ${{matrix.os}}
         run: cargo check --workspace --all-features # we skip test targets here to be sure that the main library can be built
@@ -57,9 +109,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [ nightly, beta, stable, 1.77.0 ]
+        toolchain: [ nightly, beta, stable, 1.100.0 ]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{matrix.toolchain}}

@@ -24,19 +24,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
-use amplify::confinement;
-use encoding::{LibName, TypeName, STRICT_TYPES_LIB};
+use amplify::confined;
 
 use crate::ast::SemCommit;
 use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, LibSubref};
 use crate::typesys::symbols::SymbolicSys;
 use crate::typesys::{SymTy, TypeFqn};
-use crate::{CommitConsume, Dependency, LibRef, SemId, Translate, Ty, TypeLib, TypeRef};
+use crate::{
+    CommitConsume, Dependency, LibName, LibRef, SemId, Translate, Ty, TypeLib, TypeName, TypeRef,
+    STRICT_TYPES_LIB,
+};
 
 /// Information about type semantic id and fully qualified name, if any.
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeSymbol {
     pub id: SemId,
@@ -244,7 +246,7 @@ pub enum Error {
 
     #[from]
     #[display(inner)]
-    Confinement(confinement::Error),
+    Confinement(confined::Error),
 
     /// Too deeply nested types.
     TooDeep,

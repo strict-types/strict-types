@@ -25,16 +25,15 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use amplify::confinement::{SmallVec, TinyBlob, TinyString};
-use encoding::{FieldName, STRICT_TYPES_LIB};
+use amplify::confined::{SmallVec, TinyBlob, TinyString};
 
 use crate::value::{EnumTag, StrictNum};
-use crate::StrictVal;
+use crate::{FieldName, StrictVal, STRICT_TYPES_LIB};
 
 // TODO: Convert into `StrictKey` and use in `StrictVal::Map` for key value repr.
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::Number(strict_dumb!()))]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::Number(strict_dumb!()), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 #[non_exhaustive]
 pub enum KeyStep {
@@ -91,7 +90,7 @@ impl Display for KeyStep {
 
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::UnnamedField(strict_dumb!()))]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = Self::UnnamedField(strict_dumb!()), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub enum Step {
     #[display(".{0}")]
@@ -114,7 +113,7 @@ pub enum Step {
 #[wrapper(Deref)]
 #[wrapper_mut(DerefMut)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
 pub struct Path(SmallVec<Step>);
 
@@ -123,7 +122,7 @@ impl Path {
 
     pub fn with(step: Step) -> Path { Path(small_vec!(step)) }
 
-    pub fn iter(&self) -> std::slice::Iter<Step> { self.0.iter() }
+    pub fn iter(&self) -> std::slice::Iter<'_, Step> { self.0.iter() }
 }
 
 impl<'path> IntoIterator for &'path Path {

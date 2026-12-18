@@ -13,8 +13,23 @@ env:
 jobs:
   fmt:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: strict-types
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rustfmt
@@ -22,8 +37,23 @@ jobs:
         run: cargo +nightly fmt --all -- --check
   clippy:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: strict-types
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -31,8 +61,23 @@ jobs:
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
   doc:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: strict-types
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-docs

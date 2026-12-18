@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use amplify::confinement::Confined;
+use amplify::confined::Confined;
 
 use crate::ast::{Field, NamedFields, UnionVariants, UnnamedFields};
 use crate::{Ty, TypeRef};

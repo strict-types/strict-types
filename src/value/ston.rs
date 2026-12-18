@@ -21,7 +21,7 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-//! Strict type object notation (STON): JSON-like text serialization for stric types.
+//! Strict type object notation (STON): JSON-like text serialization for strict types.
 
 use std::fmt::{self, Display, Formatter};
 
@@ -203,15 +203,17 @@ mod test {
     fn serde() {
         use std::iter;
 
-        use amplify::confinement;
-        use amplify::confinement::{SmallVec, TinyBlob, TinyString};
-        use encoding::{Primitive, StrictDeserialize, StrictSerialize};
+        use amplify::confined::{self, SmallVec, TinyBlob, TinyString};
 
-        use crate::{LibBuilder, SemId, StrictVal, SystemBuilder, Ty};
+        use crate::{
+            LibBuilder, Primitive, SemId, StrictDeserialize, StrictSerialize, StrictVal,
+            SystemBuilder, Ty,
+        };
 
         #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
         #[derive(StrictType, StrictEncode, StrictDecode)]
-        #[strict_type(lib = "Test", try_from_u8, into_u8, tags = repr)]
+        #[strict_type(lib = "Test", try_from_u8, into_u8, tags = repr, crate)]
+        #[repr(u8)]
         enum Enum {
             One = 1,
             #[default]
@@ -219,11 +221,11 @@ mod test {
         }
         #[derive(Default)]
         #[derive(StrictType, StrictEncode, StrictDecode)]
-        #[strict_type(lib = "Test")]
+        #[strict_type(lib = "Test", crate)]
         struct Tuple(TinyString, i16, TinyString);
         #[derive(Default)]
         #[derive(StrictType, StrictEncode, StrictDecode)]
-        #[strict_type(lib = "Test")]
+        #[strict_type(lib = "Test", crate)]
         struct Test {
             name: TinyString,
             option: Option<u8>,
@@ -255,7 +257,7 @@ mod test {
         eprintln!("{}", Ty::<SemId>::Primitive(Primitive::BYTE).is_byte());
 
         let strct = Test::default();
-        let blob = strct.to_strict_serialized::<{ confinement::U16 }>().unwrap();
+        let blob = strct.to_strict_serialized::<{ confined::U16MAX }>().unwrap();
         let typed = sys.strict_deserialize_type("Test.Test", blob.as_slice()).unwrap();
 
         assert_eq!(

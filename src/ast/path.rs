@@ -23,16 +23,14 @@
 
 use std::fmt::{Display, Formatter};
 
-use amplify::confinement::SmallVec;
+use amplify::confined::SmallVec;
 use amplify::Wrapper;
-use encoding::VariantName;
-use strict_encoding::{FieldName, STRICT_TYPES_LIB};
 
-use crate::{Ty, TypeRef};
+use crate::{FieldName, Ty, TypeRef, VariantName, STRICT_TYPES_LIB};
 
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = order)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = order, crate)]
 pub enum Step {
     #[display(".{0}")]
     #[from]
@@ -53,7 +51,7 @@ pub enum Step {
     #[display("[]")]
     List,
 
-    #[display("{}")]
+    #[display("{{}}")]
     Set,
 
     #[display("[key]")]
@@ -73,7 +71,7 @@ impl Path {
 
     pub fn with(step: Step) -> Path { Path(small_vec!(step)) }
 
-    pub fn iter(&self) -> std::slice::Iter<Step> { self.0.iter() }
+    pub fn iter(&self) -> std::slice::Iter<'_, Step> { self.0.iter() }
 }
 
 impl<'path> IntoIterator for &'path Path {
@@ -104,7 +102,7 @@ impl<'ty, Ref: TypeRef> PathError<'ty, Ref> {
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
-    pub fn at_path(&self, path: &Path) -> Result<&Self, PathError<Ref>> {
+    pub fn at_path(&self, path: &Path) -> Result<&Self, PathError<'_, Ref>> {
         let mut ty = self;
         let mut path = path.clone();
         let mut path_so_far = Path::new();

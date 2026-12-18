@@ -24,29 +24,31 @@
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
-use amplify::{ByteArray, Bytes32};
+use amplify::Bytes32;
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
-use encoding::StrictEncode;
 use sha2::{Digest, Sha256};
-use strict_encoding::{StrictDumb, STRICT_TYPES_LIB};
 
 use crate::ast::SemCommit;
 use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, TypeLib};
-use crate::{CommitConsume, Dependency, LibRef, SymbolRef, TranspileRef};
+use crate::{CommitConsume, Dependency, LibRef, SymbolRef, TranspileRef, STRICT_TYPES_LIB};
 
 pub const LIB_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:lib:v01";
 
 /// Semantic type id, which commits to the type memory layout, name and field/variant names.
-#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
+#[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
-#[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[derive(StrictType, StrictEncode, StrictDecode)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
 pub struct TypeLibId(
     #[from]
     #[from([u8; 32])]
     Bytes32,
 );
+
+impl TypeLibId {
+    pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
+}
 
 impl DisplayBaid64 for TypeLibId {
     const HRI: &'static str = "stl";

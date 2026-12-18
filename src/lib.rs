@@ -32,27 +32,40 @@
 )]
 #![allow(unused_braces)] // Due to rust compiler bug not understanding proc macro expressions
 #![allow(clippy::result_large_err)]
-#![cfg_attr(docsrs, feature(doc_auto_cfg))]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+extern crate alloc;
+extern crate core;
 
 #[macro_use]
 extern crate amplify;
+#[cfg(feature = "armor")]
+pub extern crate armor;
 #[cfg(feature = "serde")]
 #[macro_use]
 extern crate serde;
-#[macro_use]
 pub extern crate strict_encoding as encoding;
-extern crate core;
+#[macro_use]
+extern crate strict_types_derive;
 
-pub use encoding::derive;
-pub use strict_encoding::{
-    fname, ident, impl_ident_subtype, impl_ident_type, impl_strict_newtype, impl_strict_struct,
-    libname, strict_dumb, tn, vname, DecodeError, DeserializeError, FieldName, Ident,
-    InvalidRString, LibName, RString, SerializeError, StrictDecode, StrictDeserialize, StrictDumb,
-    StrictEncode, StrictSerialize, StrictType, TypeName, VariantError, VariantName,
-};
+#[doc(hidden)]
+pub use alloc::collections::{BTreeMap as __BTreeMap, BTreeSet as __BTreeSet};
+#[doc(hidden)]
+pub use alloc::{format as __format, vec as __vec};
+
+pub use strict_encoding;
+
+pub mod derive {
+    pub use strict_types_derive::{StrictDecode, StrictDumb, StrictEncode, StrictType};
+}
+pub use strict_types_derive::{StrictDecode, StrictDumb, StrictEncode, StrictType};
 
 #[macro_use]
 mod macros;
+mod ident;
+mod primitives;
+mod types;
+mod builder;
 mod util;
 pub mod ast;
 pub mod typelib;
@@ -62,12 +75,34 @@ pub mod stl;
 pub mod layout;
 
 pub use ast::{Cls, PrimitiveRef, SemId, Translate, Ty, TypeRef};
+pub use builder::{
+    Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, StructWriter, TypedParent,
+    TypedWrite, UnionWriter, WriteEnum, WriteStruct, WriteTuple, WriteUnion, LIB_EMBEDDED,
+    LIB_NAME_STD, STRICT_TYPES_LIB,
+};
+pub use ident::{FieldName, Ident, LibName, TypeName, VariantName, IDENT_MAX_LEN};
+pub use primitives::{NumCls, NumInfo, NumSize, Primitive};
+pub use strict_encoding::traits::{
+    ReadRaw, StrictDecode, StrictDeserialize, StrictEncode, StrictSerialize, WriteRaw,
+};
+pub use strict_encoding::{
+    rstr, CharsetError, DecodeError, DecodeRawLe, DeserializeError, InvalidRString, IoError,
+    RString, RestrictedCharSet, SerializeError, StrictReader, StrictWriter,
+};
 pub use typelib::{
     CompileError, Dependency, LibBuilder, LibRef, SymbolRef, SymbolicLib, TranspileError,
     TranspileRef, TypeLib, TypeLibId,
 };
+pub use types::{
+    type_name, StrictDumb, StrictEnum, StrictProduct, StrictStruct, StrictSum, StrictTuple,
+    StrictType, StrictUnion, TypeClass, TypeInfo, VariantError,
+};
 pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem};
-pub use util::{parse_args, BuildFragment, PreFragment, SemVer, StlFormat, UnknownFormat, Urn};
+#[cfg(feature = "armor")]
+pub use util::strict_armor::{StrictArmor, StrictArmorError};
+pub use util::{
+    parse_args, BuildFragment, PreFragment, SemVer, Sizing, StlFormat, UnknownFormat, Urn, Variant,
+};
 pub use value::{decode, ston, typify, KeyStep, Path, PathError, Step, StrictVal};
 
 pub trait CommitConsume {

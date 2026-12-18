@@ -24,27 +24,29 @@
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
-use amplify::{ByteArray, Bytes32};
+use amplify::Bytes32;
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
-use encoding::StrictEncode;
 use sha2::{Digest, Sha256};
-use strict_encoding::STRICT_TYPES_LIB;
 
 use crate::ast::SemCommit;
-use crate::{CommitConsume, TypeSystem};
+use crate::{CommitConsume, TypeSystem, STRICT_TYPES_LIB};
 
 pub const TYPESYS_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:sys:v01";
 
 #[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
 pub struct TypeSysId(
     #[from]
     #[from([u8; 32])]
     Bytes32,
 );
+
+impl TypeSysId {
+    pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
+}
 
 impl DisplayBaid64 for TypeSysId {
     const HRI: &'static str = "sts";

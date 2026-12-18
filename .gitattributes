@@ -1,0 +1,4 @@
+stl/*.sta text eol=lf
+stl/*.sty text eol=lf
+stl/*.vesper text eol=lf
+stl/*.stl -text

@@ -28,13 +28,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 use std::ops::Index;
 
-use amplify::confinement::{self, Confined, MediumOrdMap};
+use amplify::confined::{self, Confined, MediumOrdMap};
 use amplify::num::u24;
-use encoding::{LibName, Sizing, StrictDeserialize, StrictSerialize, TypeName};
-use strict_encoding::STRICT_TYPES_LIB;
 
 use crate::ast::UnnamedFields;
-use crate::{SemId, Ty};
+use crate::{
+    LibName, SemId, Sizing, StrictDeserialize, StrictSerialize, Ty, TypeName, STRICT_TYPES_LIB,
+};
 
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, Error)]
 #[display("type with id `{0}` is not a part of the type system.")]
@@ -42,7 +42,7 @@ pub struct UnknownType(SemId);
 
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[display("{lib}.{name}")]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeFqn {
@@ -74,7 +74,7 @@ impl From<&'static str> for TypeFqn {
 /// Type coupled with symbolic information.
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SymTy {
     /// Type origin providing information from which library and under which name the type is
@@ -112,7 +112,7 @@ impl SymTy {
 #[derive(Wrapper, Clone, Eq, PartialEq, Debug, Default, From)]
 #[wrapper(Deref)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeSystem(MediumOrdMap<SemId, Ty<SemId>>);
 
@@ -128,15 +128,13 @@ impl TypeSystem {
         &mut self,
         sem_id: SemId,
         ty: Ty<SemId>,
-    ) -> Result<bool, confinement::Error> {
+    ) -> Result<bool, confined::Error> {
         self.0.insert(sem_id, ty).map(|r| r.is_some())
     }
 
     pub fn get(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.0.get(&sem_id) }
 
-    pub fn extend(&mut self, other: Self) -> Result<(), confinement::Error> {
-        self.0.extend(other.0)
-    }
+    pub fn extend(&mut self, other: Self) -> Result<(), confined::Error> { self.0.extend(other.0) }
 
     pub fn extract(&self, ids: impl IntoIterator<Item = SemId>) -> Result<Self, UnknownType> {
         let mut ids = ids.into_iter().collect::<BTreeSet<_>>();
@@ -204,9 +202,11 @@ impl Display for TypeSystem {
 }
 
 #[cfg(feature = "armor")]
-impl armor::StrictArmor for TypeSystem {
+impl crate::StrictArmor for TypeSystem {
     type Id = crate::TypeSysId;
     const PLATE_TITLE: &'static str = "STRICT TYPE SYSTEM";
 
     fn armor_id(&self) -> Self::Id { self.id() }
 }
+#[cfg(feature = "armor")]
+crate::util::strict_armor::impl_ascii_armor!(TypeSystem);

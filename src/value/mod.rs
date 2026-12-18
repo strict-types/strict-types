@@ -22,12 +22,12 @@
 // the License.
 
 //! Strict values: schema-less representation of strict types. The module includes:
-//! - [`path`]: path accessors/introspects into strict values;
+//! - [`Path`] / [`Step`]: path accessors/introspects into strict values;
 //! - [STON][ston]: strict type object notation, a JSON-like representation of strict types;
 //! - [`decode`]: conversion between strict encoding and strict values;
 //! - [`typify`]: checks of strict values against strict type schema;
-//! - [`convert`]: conversion between strict values and other text representations (JSON, YAML,
-//!   TOML, etc).
+//! - `convert`: conversion between strict values and other text representations (JSON, YAML, TOML,
+//!   etc).
 
 #[macro_use]
 mod val;
@@ -44,16 +44,15 @@ pub use val::{Blob, EnumTag, StrictNum, StrictVal};
 
 #[cfg(test)]
 mod test_helpers {
-    use amplify::confinement::{Confined, NonEmptyString};
-    use encoding::{Ident, StrictDeserialize, StrictSerialize};
+    use amplify::confined::{Confined, NonEmptyString};
 
     use crate::stl::{std_stl, strict_types_stl};
     use crate::typesys::{SymbolicSys, SystemBuilder};
-    use crate::LibBuilder;
+    use crate::{Ident, LibBuilder, StrictDeserialize, StrictSerialize};
 
     #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = "TestLib", tags = repr, into_u8, try_from_u8)]
+    #[strict_type(lib = "TestLib", tags = repr, into_u8, try_from_u8, crate)]
     #[repr(u8)]
     pub enum Precision {
         #[strict_type(dumb)]
@@ -64,7 +63,7 @@ mod test_helpers {
 
     #[derive(Clone, Eq, PartialEq, Hash, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = "TestLib", dumb = { Nominal::with("DUMB", "Dumb", strict_dumb!()) })]
+    #[strict_type(lib = "TestLib", dumb = { Nominal::with("DUMB", "Dumb", strict_dumb!()) }, crate)]
     pub struct Nominal {
         pub ticker: Ident,
         pub name: NonEmptyString<32>,

@@ -25,22 +25,23 @@ use std::fmt::{self, Display, Formatter};
 use std::hash::Hash;
 use std::str::FromStr;
 
-use amplify::{ByteArray, Bytes32, Wrapper};
+use amplify::{Bytes32, Wrapper};
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
-use encoding::{FieldName, LibName, VariantName};
 use sha2::Digest;
-use strict_encoding::{Sizing, TypeName, Variant, STRICT_TYPES_LIB};
 
 use crate::ast::ty::{Field, UnionVariants, UnnamedFields};
 use crate::ast::{EnumVariants, NamedFields, PrimitiveRef};
 use crate::typelib::LibSubref;
-use crate::{Cls, CommitConsume, TranspileRef, Ty, TypeRef};
+use crate::{
+    Cls, CommitConsume, FieldName, LibName, Sizing, TranspileRef, Ty, TypeName, TypeRef, Variant,
+    VariantName, STRICT_TYPES_LIB,
+};
 
 /// Semantic type id, which commits to the type memory layout, name and field/variant names.
 #[derive(Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From)]
 #[wrapper(Deref, BorrowSlice, Hex, Index, RangeOps)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
 pub struct SemId(
     #[from]
@@ -74,6 +75,8 @@ pub const SEM_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:typ:v01";
 
 impl SemId {
     pub fn unit() -> Self { SemId::default() }
+
+    pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
 }
 
 impl TypeRef for SemId {
@@ -259,9 +262,8 @@ impl SemCommit for Sizing {
 
 #[cfg(test)]
 mod test {
-    use encoding::Primitive;
-
     use super::*;
+    use crate::Primitive;
 
     #[test]
     fn byte() {

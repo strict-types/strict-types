@@ -23,16 +23,15 @@
 
 use std::io;
 
-use amplify::confinement::{Confined, ConfinedBlob};
+use amplify::confined::{Confined, ConfinedBlob};
 use amplify::num::u24;
-use encoding::{
-    Primitive, SerializeError, Sizing, StrictEncode, StrictSerialize, StrictType, TypeName,
-    TypedWrite, WriteRaw,
-};
 
 use crate::typify::TypedVal;
 use crate::value::{EnumTag, StrictNum};
-use crate::{SemId, StrictVal, Ty, TypeSystem};
+use crate::{
+    IoError, Primitive, SemId, SerializeError, Sizing, StrictEncode, StrictSerialize, StrictType,
+    StrictVal, Ty, TypeName, TypeSystem, TypedWrite, WriteRaw,
+};
 
 #[derive(Clone, Debug)]
 pub struct SerializedType<const MAX_LEN: usize>(Confined<Vec<u8>, 0, MAX_LEN>);
@@ -41,11 +40,14 @@ pub struct SerializedType<const MAX_LEN: usize>(Confined<Vec<u8>, 0, MAX_LEN>);
 impl<const MAX_LEN: usize> StrictType for SerializedType<MAX_LEN> {
     const STRICT_LIB_NAME: &'static str = "";
     fn strict_name() -> Option<TypeName> { None }
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        Ok(writer.register_primitive(Primitive::UNIT))
+    }
 }
 #[doc(hidden)]
 impl<const MAX_LEN: usize> StrictEncode for SerializedType<MAX_LEN> {
-    fn strict_encode<W: TypedWrite>(&self, mut writer: W) -> io::Result<W> {
-        unsafe { writer.raw_writer().write_raw::<MAX_LEN>(&self.0) }?;
+    fn strict_encode<W: WriteRaw>(&self, mut writer: W) -> Result<W, IoError> {
+        writer.write_raw::<MAX_LEN>(&self.0)?;
         Ok(writer)
     }
 }
@@ -246,7 +248,7 @@ impl SizingExt for Sizing {
         match self.max {
             one if one <= u8::MAX as u64 => 1,
             two if two <= u16::MAX as u64 => 2,
-            three if three <= u24::MAX.into_u64() => 3,
+            three if three <= u24::MAX.to_u32() as u64 => 3,
             four if four <= u32::MAX as u64 => 4,
             _ => 8,
         }

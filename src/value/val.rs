@@ -29,8 +29,9 @@ use amplify::hex::ToHex;
 // use amplify::num::apfloat::ieee;
 use amplify::num::{i1024, u1024, u24, u40, u48, u56};
 use amplify::Wrapper;
-use encoding::{FieldName, StrictEnum, VariantName};
 use indexmap::IndexMap;
+
+use crate::{FieldName, StrictEnum, VariantName};
 
 #[macro_export]
 macro_rules! ston {
@@ -44,13 +45,13 @@ macro_rules! ston {
         $crate::StrictVal::from($val)
     };
     ($tag:ident) => {
-        $crate::StrictVal::enumer(vname!(stringify!($tag)))
+        $crate::StrictVal::enumer($crate::vname!(stringify!($tag)))
     };
     ($tag:literal $val:expr) => {
         $crate::StrictVal::union($tag, $val)
     };
     ($tag:ident $val:expr) => {
-        $crate::StrictVal::union(vname!(stringify!($tag)), $val)
+        $crate::StrictVal::union($crate::vname!(stringify!($tag)), $val)
     };
     ($($val:expr ),*) => {
         $crate::StrictVal::tuple([
@@ -123,7 +124,7 @@ macro_rules! svenum {
         $crate::StrictVal::enumer($tag)
     };
     ($tag:ident) => {
-        $crate::StrictVal::enumer(vname!(stringify!($tag)))
+        $crate::StrictVal::enumer($crate::vname!(stringify!($tag)))
     };
 }
 
@@ -134,7 +135,7 @@ macro_rules! svunion {
         $crate::StrictVal::union($tag, $val)
     };
     ($tag:ident => $val:expr) => {
-        $crate::StrictVal::union(vname!(stringify!($tag)), $val)
+        $crate::StrictVal::union($crate::vname!(stringify!($tag)), $val)
     };
 }
 

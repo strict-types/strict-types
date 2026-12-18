@@ -23,18 +23,15 @@
 
 use std::collections::BTreeMap;
 
-use encoding::LibName;
-use strict_encoding::TypeName;
-
 use crate::typelib::{Dependency, ExternTypes, InlineRef, InlineRef1, InlineRef2, LibRef};
-use crate::{SemId, Translate, TranspileError, TranspileRef, Ty};
+use crate::{LibName, SemId, Translate, TranspileError, TranspileRef, Ty, TypeName};
 
 pub type TypeIndex = BTreeMap<TypeName, SemId>;
 
 #[deprecated(since = "1.3.0", note = "use CompileError")]
 pub type TranslateError = CompileError;
 
-#[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
+#[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum CompileError {
     /// a different type with name `{0}` is already present

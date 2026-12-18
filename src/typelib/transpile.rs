@@ -22,30 +22,21 @@
 // the License.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io;
-use std::io::Sink;
 
-use amplify::confinement::{Confined, NonEmptyVec, U64 as U64MAX};
-use amplify::Wrapper;
-use encoding::StreamWriter;
-use strict_encoding::{
-    DefineEnum, DefineStruct, DefineTuple, DefineUnion, FieldName, LibName, Primitive, Sizing,
-    SplitParent, StrictDumb, StrictEncode, StrictEnum, StrictParent, StrictStruct, StrictSum,
-    StrictTuple, StrictUnion, StrictWriter, StructWriter, TypeName, TypedParent, TypedWrite,
-    UnionWriter, VariantName, WriteEnum, WriteStruct, WriteTuple, WriteUnion, LIB_EMBEDDED,
-};
+use amplify::confined::{Confined, SmallOrdMap, TinyOrdMap, TinyOrdSet};
+use indexmap::IndexMap;
 
 use crate::ast::{EnumVariants, Field, NamedFields, UnionVariants, UnnamedFields};
-use crate::{Dependency, SemId, SymbolRef, TranspileRef, Ty, TypeLibId};
+use crate::{
+    DefineEnum, DefineStruct, DefineTuple, DefineUnion, Dependency, FieldName, IoError, LibName,
+    Primitive, SemId, Sizing, StrictDumb, StrictEnum, StrictStruct, StrictTuple, StrictType,
+    StrictUnion, StructWriter, SymbolRef, SymbolicLib, TranspileRef, Ty, TypeName, TypedParent,
+    TypedWrite, UnionWriter, VariantName, WriteEnum, WriteStruct, WriteTuple, WriteUnion,
+    LIB_EMBEDDED,
+};
 
-const MAX_WRITE_COUNT: usize = U64MAX;
-
-pub trait BuilderParent: StrictParent<StreamWriter<Sink>> {
-    /// Converts strict-encodable value into a type information. Must be propagated back to the
-    /// lib builder which does the TypedWrite implementation to call strict encode on the type
-    fn compile_type<T: StrictEncode>(self, value: &T) -> (Self, TranspileRef);
-    /// Notifies lib builder about complete type built, even for unnamed inline types, such that it
-    /// can register last compiled type for the `compile_type` procedure.
+pub trait BuilderParent: TypedParent {
+    fn compile_type<T: StrictType>(self, value: &T) -> (Self, TranspileRef);
     fn report_compiled(self, lib: LibName, name: Option<TypeName>, ty: Ty<TranspileRef>) -> Self;
 }
 
@@ -53,28 +44,22 @@ pub trait BuilderParent: StrictParent<StreamWriter<Sink>> {
 pub struct LibBuilder {
     pub(super) lib_name: LibName,
     pub(super) known_libs: HashMap<Dependency, Option<HashSet<SemId>>>,
-    pub(super) extern_types: HashMap<LibName, BTreeMap<SemId, TypeName>>,
-    pub(super) types: HashMap<TypeName, Ty<TranspileRef>>,
-    sink: StreamWriter<Sink>,
+    pub(super) extern_types: BTreeMap<LibName, BTreeMap<SemId, TypeName>>,
+    pub(super) types: IndexMap<TypeName, Ty<TranspileRef>>,
     last_compiled: Option<TranspileRef>,
 }
 
 impl LibBuilder {
-    #[deprecated(
-        since = "2.8.3",
-        note = "use `with` instead; change `to_dependency` calls in the second parameter with \
-                `to_dependency_types`"
-    )]
+    #[deprecated(since = "2.7.0", note = "use `LibBuilder::with` instead")]
     pub fn new(
         name: impl Into<LibName>,
         known_libs: impl IntoIterator<Item = Dependency>,
     ) -> LibBuilder {
         LibBuilder {
             lib_name: name.into(),
-            known_libs: known_libs.into_iter().map(|d| (d, None)).collect(),
-            extern_types: empty!(),
-            types: empty!(),
-            sink: StreamWriter::sink::<MAX_WRITE_COUNT>(),
+            known_libs: known_libs.into_iter().map(|dep| (dep, None)).collect(),
+            types: Default::default(),
+            extern_types: Default::default(),
             last_compiled: None,
         }
     }
@@ -85,168 +70,106 @@ impl LibBuilder {
     ) -> LibBuilder {
         LibBuilder {
             lib_name: name.into(),
-            known_libs: known_libs.into_iter().map(|(d, types)| (d, Some(types))).collect(),
-            extern_types: empty!(),
-            types: empty!(),
-            sink: StreamWriter::sink::<MAX_WRITE_COUNT>(),
+            known_libs: known_libs.into_iter().map(|(dep, types)| (dep, Some(types))).collect(),
+            types: Default::default(),
+            extern_types: Default::default(),
             last_compiled: None,
         }
     }
 
-    pub fn transpile<T: StrictEncode + StrictDumb>(self) -> Self {
-        T::strict_dumb().strict_encode(self).expect("memory encoding doesn't error")
-    }
-
-    fn dependency_id(&self, lib_name: &LibName) -> TypeLibId {
-        self.known_libs
-            .keys()
-            .find(|dep| &dep.name == lib_name)
-            .map(|dep| dep.id)
-            .unwrap_or_else(|| panic!("use of library '{lib_name}' which is not a dependency"))
-    }
-}
-
-impl TypedWrite for LibBuilder {
-    type TupleWriter = StructBuilder<Self>;
-    type StructWriter = StructBuilder<Self>;
-    type UnionDefiner = UnionBuilder;
-    type RawWriter = StreamWriter<Sink>;
-
-    unsafe fn raw_writer(&mut self) -> &mut Self::RawWriter { &mut self.sink }
-
-    fn write_union<T: StrictUnion>(
-        self,
-        inner: impl FnOnce(Self::UnionDefiner) -> io::Result<Self>,
-    ) -> io::Result<Self> {
-        let builder = UnionBuilder::with::<T>(self);
-        inner(builder)
-    }
-
-    fn write_enum<T: StrictEnum>(self, value: T) -> io::Result<Self>
-    where u8: From<T> {
-        let mut writer = UnionBuilder::with::<T>(self);
-        for (_, name) in T::ALL_VARIANTS {
-            writer = writer.define_variant(vname!(*name));
-        }
-        writer = DefineEnum::complete(writer);
-        writer = writer.write_variant(vname!(value.variant_name()))?;
-        Ok(WriteEnum::complete(writer))
-    }
-
-    fn write_tuple<T: StrictTuple>(
-        self,
-        inner: impl FnOnce(Self::TupleWriter) -> io::Result<Self>,
-    ) -> io::Result<Self> {
-        let writer = StructWriter::tuple::<T>(self);
-        let builder =
-            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
-        inner(builder)
-    }
-
-    fn write_struct<T: StrictStruct>(
-        self,
-        inner: impl FnOnce(Self::StructWriter) -> io::Result<Self>,
-    ) -> io::Result<Self> {
-        let writer = StructWriter::structure::<T>(self);
-        let builder =
-            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
-        inner(builder)
-    }
-
-    unsafe fn register_primitive(mut self, prim: Primitive) -> Self {
-        self.last_compiled = Some(Ty::Primitive(prim).into());
-        self
-    }
-
-    unsafe fn register_array(mut self, ty: &impl StrictEncode, len: u16) -> Self {
-        self = ty.strict_encode(self).expect("in-memory encoding");
-        let ty = self.last_compiled.expect("can't compile type");
-        self.last_compiled = Some(Ty::Array(ty, len).into());
-        self
-    }
-
-    unsafe fn register_unicode(mut self, sizing: Sizing) -> Self {
-        self.last_compiled = Some(Ty::List(Ty::UnicodeChar.into(), sizing).into());
-        self
-    }
-
-    unsafe fn register_rstring(
-        mut self,
-        c: &impl StrictEncode,
-        c1: &impl StrictEncode,
-        mut sizing: Sizing,
-    ) -> Self {
-        self = c1.strict_encode(self).expect("in-memory encoding");
-        let ty1 = self.last_compiled.clone().expect("can't compile type");
-        self = c.strict_encode(self).expect("in-memory encoding");
-        let ty = self.last_compiled.expect("can't compile type");
-        sizing.min -= 1;
-        sizing.max -= 1;
-        let list = TranspileRef::Embedded(Box::new(Ty::List(ty, sizing)));
-        self.last_compiled =
-            Some(Ty::Tuple(NonEmptyVec::from_iter_checked([ty1, list]).into()).into());
-        self
-    }
-
-    unsafe fn register_list(mut self, ty: &impl StrictEncode, sizing: Sizing) -> Self {
-        self = ty.strict_encode(self).expect("in-memory encoding");
-        let ty = self.last_compiled.expect("can't compile type");
-        self.last_compiled = Some(Ty::List(ty, sizing).into());
-        self
-    }
-
-    unsafe fn register_set(mut self, ty: &impl StrictEncode, sizing: Sizing) -> Self {
-        self = ty.strict_encode(self).expect("in-memory encoding");
-        let ty = self.last_compiled.expect("can't compile type");
-        self.last_compiled = Some(Ty::Set(ty, sizing).into());
-        self
-    }
-
-    unsafe fn register_map(
-        mut self,
-        key: &impl StrictEncode,
-        ty: &impl StrictEncode,
-        sizing: Sizing,
-    ) -> Self {
-        self = key.strict_encode(self).expect("in-memory encoding");
-        let key_ref = self.last_compiled.clone().expect("can't compile key type");
-
-        self = ty.strict_encode(self).expect("in-memory encoding");
-        let val_ref = self.last_compiled.clone().expect("can't compile value type");
-
-        self.last_compiled = Some(Ty::Map(key_ref, val_ref, sizing).into());
-        self
+    pub fn transpile<T: StrictType + StrictDumb>(self) -> Self {
+        let dumb = T::strict_dumb();
+        let (me, _) = self.compile_type(&dumb);
+        me
     }
 }
 
 impl TypedParent for LibBuilder {}
-impl StrictParent<StreamWriter<Sink>> for LibBuilder {
-    type Remnant = LibBuilder;
-    fn from_write_split(_: StrictWriter<StreamWriter<Sink>>, remnant: Self::Remnant) -> Self {
-        remnant
-    }
-    fn into_write_split(self) -> (StrictWriter<StreamWriter<Sink>>, Self::Remnant) {
-        (StrictWriter::sink::<MAX_WRITE_COUNT>(), self)
-    }
-}
 impl BuilderParent for LibBuilder {
-    fn compile_type<T: StrictEncode>(self, value: &T) -> (Self, TranspileRef) {
-        let _compile = |mut me: Self| -> (Self, TranspileRef) {
-            me = value.strict_encode(me).expect("too many types in the library");
-            let r =
-                me.last_compiled.clone().expect("no type found after strict encoding procedure");
-            (me, r)
-        };
-        match (T::STRICT_LIB_NAME, T::strict_name()) {
-            (LIB_EMBEDDED, _) | (_, None) => _compile(self),
-            (lib, Some(name)) if lib != self.lib_name.as_str() => {
-                let (me, r) = _compile(self);
-                let lib_name = libname!(lib);
-                let lib_id = me.dependency_id(&lib_name);
-                (me, TranspileRef::Extern(SymbolRef::with(lib_name, name, lib_id, r.id())))
+    fn compile_type<T: StrictType>(mut self, val: &T) -> (Self, TranspileRef) {
+        let name = T::strict_name();
+        match T::STRICT_LIB_NAME {
+            LIB_EMBEDDED => {
+                self.last_compiled = None;
+                self = val.strict_build(self).expect("in-memory encoding");
+                let r = self
+                    .last_compiled
+                    .take()
+                    .expect("no type found after strict encoding procedure");
+                (self, r)
             }
-            (_, Some(name)) if self.types.contains_key(&name) => (self, TranspileRef::Named(name)),
-            (_, Some(_)) => _compile(self),
+            lib if lib == self.lib_name.as_str() => match name {
+                Some(ref n) if self.types.contains_key(n) => (self, TranspileRef::Named(n.clone())),
+                Some(n) => {
+                    self.last_compiled = None;
+                    self = val.strict_build(self).expect("in-memory encoding");
+                    let r = self.last_compiled.take().unwrap_or_else(|| {
+                        panic!(
+                            "no type found after strict encoding procedure for `{}.{n}`",
+                            self.lib_name
+                        )
+                    });
+                    (self, r)
+                }
+                None => {
+                    self.last_compiled = None;
+                    self = val.strict_build(self).expect("in-memory encoding");
+                    let r = self
+                        .last_compiled
+                        .take()
+                        .expect("no type found after strict encoding procedure");
+                    (self, r)
+                }
+            },
+            lib => {
+                let lib_name = libname!(lib);
+                let ty_name = name.expect("external embedded unnamed type");
+                let lib_id = self
+                    .known_libs
+                    .keys()
+                    .find(|dep| dep.name == lib_name)
+                    .map(|dep| dep.id)
+                    .unwrap_or_default();
+
+                let mut subbuilder = LibBuilder {
+                    lib_name: lib_name.clone(),
+                    known_libs: self.known_libs.clone(),
+                    extern_types: Default::default(),
+                    types: Default::default(),
+                    last_compiled: None,
+                };
+                subbuilder = val.strict_build(subbuilder).expect("in-memory encoding");
+                let _ = subbuilder.last_compiled.take().unwrap_or_else(|| {
+                    panic!(
+                        "no type found after strict encoding procedure for `{lib_name}.{ty_name}`"
+                    )
+                });
+
+                let sub_extern = TinyOrdMap::try_from(
+                    subbuilder
+                        .extern_types
+                        .into_iter()
+                        .map(|(k, v)| (k, SmallOrdMap::from_checked(v)))
+                        .collect::<BTreeMap<_, _>>(),
+                )
+                .expect("transitive dependency count guarantees");
+                let sub_deps = TinyOrdSet::try_from_iter(subbuilder.known_libs.into_keys())
+                    .expect("known dependency count guarantees");
+                let sub_sym = SymbolicLib::with(
+                    lib_name.clone(),
+                    sub_deps,
+                    sub_extern,
+                    Confined::try_from_iter(subbuilder.types)
+                        .expect("transitive type count guarantees"),
+                );
+                let sub_lib = sub_sym.compile().expect("valid external type definition");
+                let sem_id =
+                    sub_lib.types.get(&ty_name).expect("type guarantees").sem_id_named(&ty_name);
+
+                let r = SymbolRef::with(lib_name.clone(), ty_name.clone(), lib_id, sem_id);
+                self.extern_types.entry(lib_name).or_default().insert(sem_id, ty_name);
+                (self, TranspileRef::Extern(r))
+            }
         }
     }
 
@@ -256,221 +179,213 @@ impl BuilderParent for LibBuilder {
         name: Option<TypeName>,
         ty: Ty<TranspileRef>,
     ) -> Self {
-        let r = match (lib, name) {
-            (lib, Some(name)) if lib == self.lib_name => {
+        match (&lib, name) {
+            (lib, Some(name)) if lib == &self.lib_name => {
                 if let Some(old_ty) = self.types.get(&name) {
-                    assert_eq!(
-                        old_ty, &ty,
-                        "repeated type name '{name}' for two different types '{old_ty}' and '{ty}'",
-                    );
+                    assert_eq!(old_ty, &ty, "repeated different types under the same name {name}")
+                } else {
+                    self.types.insert(name.clone(), ty);
                 }
-                self.types.insert(name.clone(), ty);
-                TranspileRef::Named(name)
+                self.last_compiled = Some(TranspileRef::Named(name))
             }
-            (lib, Some(name)) => {
-                let id = ty.sem_id_named(&name);
-                self.extern_types.entry(lib.clone()).or_default().insert(id, name.clone());
-                let lib_id = self.dependency_id(&lib);
-                TranspileRef::Extern(SymbolRef::with(lib, name, lib_id, id))
+            (_, Some(name)) => {
+                let sem_id = ty.sem_id_named(&name);
+                self.extern_types.entry(lib).or_default().insert(sem_id, name);
             }
-            (_, None) => TranspileRef::Embedded(Box::new(ty)),
-        };
-        self.last_compiled = Some(r);
+            (_, None) => self.last_compiled = Some(TranspileRef::Embedded(Box::new(ty))),
+        }
         self
     }
 }
 
-#[derive(Debug)]
 pub struct StructBuilder<P: BuilderParent> {
     lib: LibName,
     name: Option<TypeName>,
-    writer: StructWriter<StreamWriter<Sink>, P>,
+    writer: StructWriter<P>,
     fields: Vec<(Option<FieldName>, TranspileRef)>,
-    cursor: Option<u8>,
+    definer: bool,
 }
 
 impl<P: BuilderParent> StructBuilder<P> {
     pub fn with(
         lib: LibName,
         name: Option<TypeName>,
-        writer: StructWriter<StreamWriter<Sink>, P>,
+        writer: StructWriter<P>,
         definer: bool,
     ) -> Self {
+        let capacity = writer.fields_count();
         StructBuilder {
             lib,
             name,
             writer,
-            fields: empty!(),
-            cursor: if definer { Some(0) } else { None },
+            fields: Vec::with_capacity(capacity as usize),
+            definer,
         }
     }
 
-    pub fn name(&self) -> &str { self.name.as_ref().map(|n| n.as_str()).unwrap_or("<unnamed>") }
+    pub fn name(&self) -> String {
+        self.name.as_ref().map(TypeName::to_string).unwrap_or_else(|| s!("<unnamed>"))
+    }
 
-    fn _define_field<T: StrictEncode + StrictDumb>(mut self, fname: Option<FieldName>) -> Self {
-        let (parent, remnant) = self.writer.into_parent_split();
-        let (parent, ty) = parent.compile_type(&T::strict_dumb());
-        self.writer = StructWriter::from_parent_split(parent, remnant);
-        self.fields.push((fname, ty)); // type repetition is checked by self.parent
+    fn _define_field<T: StrictType + StrictDumb>(mut self, fname: Option<FieldName>) -> Self {
+        let (writer, ty) = self.writer.map_parent(|parent| parent.compile_type(&T::strict_dumb()));
+        self.writer = writer;
+        self.fields.push((fname, ty));
         self
     }
 
     fn _write_field(
         mut self,
         fname: Option<FieldName>,
-        value: &impl StrictEncode,
-    ) -> io::Result<Self> {
-        let (parent, remnant) = self.writer.into_parent_split();
-        let (parent, ty) = parent.compile_type(value);
-        self.writer = StructWriter::from_parent_split(parent, remnant);
-        if let Some(pos) = &mut self.cursor {
-            let expect_ty = &self.fields[*pos as usize].1;
-            let msg =
-                format!("'{}.{pos}' has type '{ty}' instead of '{expect_ty}'", self.writer.name(),);
-            assert_eq!(expect_ty, &ty, "{msg}");
-            *pos += 1;
+        value: &impl StrictType,
+    ) -> Result<Self, IoError> {
+        let (writer, ty) = self.writer.map_parent(|parent| parent.compile_type(value));
+        self.writer = writer;
+        match fname {
+            None => {
+                self.writer = WriteTuple::write_field(self.writer, value)?;
+            }
+            Some(ref name) => {
+                if self.fields.iter().any(|(n, _)| n.as_ref() == Some(name)) {
+                    panic!("repeated field name '{name}' in struct '{}'", self.name());
+                }
+                self.writer = WriteStruct::write_field(self.writer, name.clone(), value)?;
+            }
         }
         self.fields.push((fname, ty));
         Ok(self)
     }
 
-    fn _build_struct(&self) -> Ty<TranspileRef> {
-        if self.fields.is_empty() {
-            Ty::UNIT
-        } else if self.writer.is_tuple() {
-            let fields =
-                Confined::try_from_iter(self.fields.iter().map(|(_, field)| field.clone()))
-                    .unwrap_or_else(|_| {
-                        panic!(
-                            "tuple '{}' has invalid number of fields ({})",
-                            self.name(),
-                            self.fields.len()
-                        )
-                    });
-            Ty::Tuple(UnnamedFields::from_inner(fields))
+    fn _build_struct(&mut self) -> Ty<TranspileRef> {
+        assert!(!self.fields.is_empty(), "empty struct or tuple '{}'", self.name());
+        let fields = core::mem::take(&mut self.fields);
+        if self.writer.is_tuple() {
+            let fields = fields.into_iter().map(|(_, ty)| ty).collect::<Vec<_>>();
+            let fields = UnnamedFields::try_from(fields)
+                .unwrap_or_else(|_| panic!("tuple '{}' contains too many fields", self.name()));
+            Ty::Tuple(fields)
         } else {
-            let fields = Confined::try_from_iter(self.fields.iter().cloned().map(|(name, ty)| {
-                let name = name.expect("unnamed field");
-                Field { name, ty }
-            }))
-            .unwrap_or_else(|_| {
-                panic!(
-                    "tuple '{}' has invalid number of fields ({})",
-                    self.name(),
-                    self.fields.len()
-                )
-            });
-            Ty::Struct(NamedFields::from_inner(fields))
+            let fields = fields
+                .into_iter()
+                .map(|(name, ty)| Field {
+                    name: name.expect("struct field guarantees"),
+                    ty,
+                })
+                .collect::<Vec<_>>();
+            let fields = NamedFields::try_from(fields)
+                .unwrap_or_else(|_| panic!("struct '{}' contains too many fields", self.name()));
+            Ty::Struct(fields)
         }
     }
 
-    fn _complete_definition(self) -> P {
+    fn _complete(mut self) -> P {
         let ty = self._build_struct();
-        if self.writer.is_tuple() {
-            DefineTuple::complete(self.writer).report_compiled(self.lib, self.name, ty)
-        } else {
-            DefineStruct::complete(self.writer).report_compiled(self.lib, self.name, ty)
-        }
-    }
-
-    fn _complete_write(self) -> P {
-        let ty = self._build_struct();
-        if let Some(pos) = self.cursor {
-            assert_eq!(
-                pos as usize,
-                self.fields.len(),
-                "not all fields were written for '{}'",
-                self.writer.name()
-            );
-        }
-        if self.writer.is_tuple() {
-            WriteTuple::complete(self.writer).report_compiled(self.lib, self.name, ty)
-        } else {
-            WriteStruct::complete(self.writer).report_compiled(self.lib, self.name, ty)
-        }
+        let parent = match (self.definer, self.writer.is_tuple()) {
+            (true, true) => DefineTuple::complete(self.writer),
+            (false, true) => WriteTuple::complete(self.writer),
+            (true, false) => DefineStruct::complete(self.writer),
+            (false, false) => WriteStruct::complete(self.writer),
+        };
+        parent.report_compiled(self.lib, self.name, ty)
     }
 }
 
 impl<P: BuilderParent> DefineStruct for StructBuilder<P> {
     type Parent = P;
 
-    fn define_field<T: StrictEncode + StrictDumb>(mut self, name: FieldName) -> Self {
+    fn define_field<T: StrictType + StrictDumb>(mut self, name: FieldName) -> Self {
+        if self.fields.iter().any(|(n, _)| n.as_ref() == Some(&name)) {
+            panic!("repeated field name '{name}' in '{}'", self.name());
+        }
         self.writer = DefineStruct::define_field::<T>(self.writer, name.clone());
         self._define_field::<T>(Some(name))
     }
 
-    fn complete(self) -> P { self._complete_definition() }
+    fn complete(self) -> P { self._complete() }
 }
 
 impl<P: BuilderParent> WriteStruct for StructBuilder<P> {
     type Parent = P;
 
-    fn write_field(mut self, name: FieldName, value: &impl StrictEncode) -> io::Result<Self> {
-        self.writer = WriteStruct::write_field(self.writer, name.clone(), value)?;
+    fn write_field(self, name: FieldName, value: &impl StrictType) -> Result<Self, IoError> {
         self._write_field(Some(name), value)
     }
 
-    fn complete(self) -> P { self._complete_write() }
+    fn complete(self) -> P { self._complete() }
 }
 
 impl<P: BuilderParent> DefineTuple for StructBuilder<P> {
     type Parent = P;
 
-    fn define_field<T: StrictEncode + StrictDumb>(mut self) -> Self {
+    fn define_field<T: StrictType + StrictDumb>(mut self) -> Self {
         self.writer = DefineTuple::define_field::<T>(self.writer);
         self._define_field::<T>(None)
     }
 
-    fn complete(self) -> P { self._complete_definition() }
+    fn complete(self) -> P { self._complete() }
 }
 
 impl<P: BuilderParent> WriteTuple for StructBuilder<P> {
     type Parent = P;
 
-    fn write_field(mut self, value: &impl StrictEncode) -> io::Result<Self> {
-        self.writer = WriteTuple::write_field(self.writer, value)?;
+    fn write_field(self, value: &impl StrictType) -> Result<Self, IoError> {
         self._write_field(None, value)
     }
 
-    fn complete(self) -> P { self._complete_write() }
+    fn complete(self) -> P { self._complete() }
 }
 
-#[derive(Debug)]
 pub struct UnionBuilder {
     lib: LibName,
     name: Option<TypeName>,
-    variants: BTreeMap<u8, TranspileRef>,
     parent: LibBuilder,
-    writer: UnionWriter<StreamWriter<Sink>>,
+    writer: UnionWriter,
+    variants: BTreeMap<u8, TranspileRef>,
+}
+
+impl TypedParent for UnionBuilder {}
+impl BuilderParent for UnionBuilder {
+    fn compile_type<T: StrictType>(mut self, value: &T) -> (Self, TranspileRef) {
+        let (parent, r) = self.parent.compile_type(value);
+        self.parent = parent;
+        (self, r)
+    }
+
+    fn report_compiled(
+        mut self,
+        lib: LibName,
+        name: Option<TypeName>,
+        ty: Ty<TranspileRef>,
+    ) -> Self {
+        self.parent = self.parent.report_compiled(lib, name, ty);
+        self
+    }
 }
 
 impl UnionBuilder {
-    pub fn with<T: StrictSum>(parent: LibBuilder) -> Self {
+    pub fn with<T: StrictType + StrictUnion>(parent: LibBuilder) -> Self {
         UnionBuilder {
             lib: libname!(T::STRICT_LIB_NAME),
             name: T::strict_name(),
-            variants: empty!(),
             parent,
-            writer: UnionWriter::with::<T>(StrictWriter::sink::<MAX_WRITE_COUNT>()),
+            writer: UnionWriter::with::<T>(),
+            variants: Default::default(),
         }
     }
 
-    fn _fork(&self) -> Self {
-        Self {
-            lib: self.lib.clone(),
-            name: self.name.clone(),
-            variants: self.variants.clone(),
-            parent: LibBuilder::with(self.lib.clone(), None),
-            writer: UnionWriter::sink(),
+    pub fn with_enum<T: StrictEnum>(parent: LibBuilder) -> Self
+    where u8: From<T> {
+        UnionBuilder {
+            lib: libname!(T::STRICT_LIB_NAME),
+            name: T::strict_name(),
+            parent,
+            writer: UnionWriter::with::<T>(),
+            variants: Default::default(),
         }
     }
 
-    pub fn name(&self) -> &str { self.name.as_ref().map(|n| n.as_str()).unwrap_or("<unnamed>") }
-
-    fn _define_variant(&mut self, name: &VariantName) {
-        let ty = self.parent.last_compiled.clone().expect("no compiled type found");
-        let tag = self.writer.tag_by_name(name);
-        self.variants.insert(tag, ty);
+    pub fn name(&self) -> String {
+        self.name.as_ref().map(TypeName::to_string).unwrap_or_else(|| s!("<unnamed>"))
     }
 
     fn _build_union(&self) -> Ty<TranspileRef> {
@@ -495,91 +410,134 @@ impl UnionBuilder {
         Ty::Enum(variants)
     }
 
-    fn _complete_definition(mut self, ty: Ty<TranspileRef>) -> UnionBuilder {
-        self.writer = DefineUnion::complete(self.writer);
-        self.parent = self.parent.report_compiled(self.lib.clone(), self.name.clone(), ty);
-        self
-    }
-
-    fn _complete_write(self, ty: Ty<TranspileRef>) -> LibBuilder {
-        let _ = WriteUnion::complete(self.writer);
+    fn _complete_union(self) -> LibBuilder {
+        let ty = self._build_union();
         self.parent.report_compiled(self.lib, self.name, ty)
     }
 
-    fn from_split(writer: UnionWriter<StreamWriter<Sink>>, mut remnant: Self) -> Self {
-        remnant.writer = writer;
-        remnant
+    fn _complete_enum(self) -> LibBuilder {
+        let ty = self._build_enum();
+        self.parent.report_compiled(self.lib, self.name, ty)
     }
 
-    fn into_split(self) -> (UnionWriter<StreamWriter<Sink>>, UnionBuilder) {
-        let (_, writer) = self.writer.into_write_split();
-        let remnant = Self {
-            lib: self.lib,
-            name: self.name,
-            variants: self.variants,
-            parent: self.parent,
-            writer: UnionWriter::sink(),
-        };
-        (writer, remnant)
+    fn _define_variant(&mut self, name: &VariantName) {
+        let tag = self.writer.tag_by_name(name);
+        let ty = self.parent.last_compiled.take().expect("variant must have a type");
+        let res = self.variants.insert(tag, ty);
+        assert!(
+            res.is_none(),
+            "variant `{name}` (tag {tag}) was already defined in union '{}'",
+            self.name()
+        );
     }
 }
 
-impl TypedParent for UnionBuilder {}
-impl StrictParent<StreamWriter<Sink>> for UnionBuilder {
-    type Remnant = UnionBuilder;
-    fn from_write_split(_: StrictWriter<StreamWriter<Sink>>, remnant: Self::Remnant) -> Self {
-        remnant
+impl TypedWrite for LibBuilder {
+    type TupleWriter = StructBuilder<Self>;
+    type StructWriter = StructBuilder<Self>;
+    type UnionDefiner = UnionBuilder;
+
+    fn write_union<T: StrictUnion>(
+        self,
+        inner: impl FnOnce(Self::UnionDefiner) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        let builder = UnionBuilder::with::<T>(self);
+        inner(builder)
     }
-    fn into_write_split(self) -> (StrictWriter<StreamWriter<Sink>>, Self::Remnant) {
-        (StrictWriter::sink::<MAX_WRITE_COUNT>(), self)
+
+    fn write_enum<T: StrictEnum>(self, value: T) -> Result<Self, IoError>
+    where u8: From<T> {
+        let mut builder = UnionBuilder::with_enum::<T>(self);
+        for (_, variant) in T::ALL_VARIANTS {
+            builder = DefineEnum::define_variant(builder, vname!(*variant));
+        }
+        let writer = DefineEnum::complete(builder);
+        let writer = WriteEnum::write_variant(writer, vname!(value.variant_name()))?;
+        Ok(WriteEnum::complete(writer))
     }
-}
-impl BuilderParent for UnionBuilder {
-    fn compile_type<T: StrictEncode>(mut self, value: &T) -> (Self, TranspileRef) {
-        let (parent, r) = self.parent.compile_type(value);
-        self.parent = parent;
-        (self, r)
+
+    fn write_tuple<T: StrictTuple>(
+        self,
+        inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        let writer = StructWriter::tuple::<T>(self);
+        let builder =
+            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
+        inner(builder)
     }
-    fn report_compiled(
-        mut self,
-        lib: LibName,
-        name: Option<TypeName>,
-        ty: Ty<TranspileRef>,
+
+    fn write_struct<T: StrictStruct>(
+        self,
+        inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        let writer = StructWriter::structure::<T>(self);
+        let builder =
+            StructBuilder::with(libname!(T::STRICT_LIB_NAME), T::strict_name(), writer, false);
+        inner(builder)
+    }
+
+    fn write_unit<T: StrictType>(self) -> Result<Self, IoError> {
+        Ok(self.report_compiled(libname!(T::STRICT_LIB_NAME), T::strict_name(), Ty::UNIT))
+    }
+
+    fn register_primitive(self, prim: Primitive) -> Self {
+        let ty = Ty::Primitive(prim);
+        self.report_compiled(libname!(LIB_EMBEDDED), None, ty)
+    }
+
+    fn register_unicode(self, sizing: Sizing) -> Self {
+        let ty = Ty::List(TranspileRef::Embedded(Box::new(Ty::UnicodeChar)), sizing);
+        self.report_compiled(libname!(LIB_EMBEDDED), None, ty)
+    }
+
+    fn register_rstring(
+        self,
+        c: &impl StrictType,
+        c1: &impl StrictType,
+        mut sizing: Sizing,
     ) -> Self {
-        self.parent = self.parent.report_compiled(lib, name, ty);
-        self
-    }
-}
-
-impl DefineEnum for UnionBuilder {
-    type Parent = LibBuilder;
-    type EnumWriter = Self;
-
-    fn define_variant(mut self, name: VariantName) -> Self {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::U8);
-        self.writer = DefineEnum::define_variant(self.writer, name.clone());
-        self._define_variant(&name);
-        self
+        let (me, c1_ref) = self.compile_type(c1);
+        let (me, c_ref) = me.compile_type(c);
+        let ty = if sizing.min == 0 {
+            assert_eq!(c_ref, c1_ref);
+            Ty::List(c_ref, sizing)
+        } else {
+            sizing.min -= 1;
+            sizing.max -= 1;
+            Ty::Tuple(fields!(c1_ref, Ty::List(c_ref, sizing).into()))
+        };
+        me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 
-    fn complete(self) -> Self::EnumWriter {
-        let ty = self._build_enum();
-        self._complete_definition(ty)
-    }
-}
-
-impl WriteEnum for UnionBuilder {
-    type Parent = LibBuilder;
-
-    fn write_variant(mut self, name: VariantName) -> io::Result<Self> {
-        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::U8);
-        self.writer = WriteEnum::write_variant(self.writer, name)?;
-        Ok(self)
+    fn register_array(self, ty: &impl StrictType, len: u16) -> Self {
+        let (me, r) = self.compile_type(ty);
+        let ty = Ty::Array(r, len);
+        me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 
-    fn complete(self) -> LibBuilder {
-        let ty = self._build_enum();
-        self._complete_write(ty)
+    fn register_list(self, ty: &impl StrictType, sizing: Sizing) -> Self {
+        let (me, r) = self.compile_type(ty);
+        let ty = Ty::List(r, sizing);
+        me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
+    }
+
+    fn register_set(self, ty: &impl StrictType, sizing: Sizing) -> Self {
+        let (me, r) = self.compile_type(ty);
+        let ty = Ty::Set(r, sizing);
+        me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
+    }
+
+    fn register_map(self, key: &impl StrictType, ty: &impl StrictType, sizing: Sizing) -> Self {
+        let (me, k) = self.compile_type(key);
+        assert_ne!(
+            k,
+            Ty::Primitive(Primitive::BYTE).into(),
+            "maps clearly can't have `Byte` as a key since they must be distinguished from `u8` \
+             and other keys; use newtype wrapper instead"
+        );
+        let (me, v) = me.compile_type(ty);
+        let ty = Ty::Map(k, v, sizing);
+        me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 }
 
@@ -591,7 +549,7 @@ impl DefineUnion for UnionBuilder {
 
     fn define_unit(mut self, name: VariantName) -> Self {
         self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
-        self.writer = DefineUnion::define_unit(self.writer, name.clone());
+        self.writer.define_variant(name.clone());
         self._define_variant(&name);
         self
     }
@@ -601,21 +559,11 @@ impl DefineUnion for UnionBuilder {
         name: VariantName,
         inner: impl FnOnce(Self::TupleDefiner) -> Self,
     ) -> Self {
+        self.writer.define_variant(name.clone());
         let lib = self.lib.clone();
-        let (writer, remnant) = self.into_split();
-        let mut clone = remnant._fork();
-        let mut lib_builder = clone.parent;
-        let writer = writer.define_tuple(name.clone(), |d| {
-            let (writer, _) = d.into_parent_split();
-            let mut reconstructed_self = Self::from_split(writer, remnant);
-            let struct_writer = StructWriter::unnamed(reconstructed_self, true);
-            let struct_builder = StructBuilder::with(lib, None, struct_writer, true);
-            reconstructed_self = inner(struct_builder);
-            lib_builder = reconstructed_self.parent;
-            reconstructed_self.writer
-        });
-        clone.parent = lib_builder;
-        self = Self::from_split(writer, clone);
+        let struct_writer = StructWriter::unnamed(self, true);
+        let struct_builder = StructBuilder::with(lib, None, struct_writer, true);
+        self = inner(struct_builder);
         self._define_variant(&name);
         self
     }
@@ -625,28 +573,20 @@ impl DefineUnion for UnionBuilder {
         name: VariantName,
         inner: impl FnOnce(Self::StructDefiner) -> Self,
     ) -> Self {
+        self.writer.define_variant(name.clone());
         let lib = self.lib.clone();
-        let (writer, remnant) = self.into_split();
-        let mut clone = remnant._fork();
-        let mut lib_builder = clone.parent;
-        let writer = writer.define_struct(name.clone(), |d| {
-            let (writer, _) = d.into_parent_split();
-            let mut reconstructed_self = Self::from_split(writer, remnant);
-            let struct_writer = StructWriter::unnamed(reconstructed_self, false);
-            let struct_builder = StructBuilder::with(lib, None, struct_writer, true);
-            reconstructed_self = inner(struct_builder);
-            lib_builder = reconstructed_self.parent;
-            reconstructed_self.writer
-        });
-        clone.parent = lib_builder;
-        self = Self::from_split(writer, clone);
+        let struct_writer = StructWriter::unnamed(self, false);
+        let struct_builder = StructBuilder::with(lib, None, struct_writer, true);
+        self = inner(struct_builder);
         self._define_variant(&name);
         self
     }
 
-    fn complete(self) -> Self::UnionWriter {
+    fn complete(mut self) -> Self::UnionWriter {
         let ty = self._build_union();
-        self._complete_definition(ty)
+        self.writer.complete_definition();
+        self.parent = self.parent.report_compiled(self.lib.clone(), self.name.clone(), ty);
+        self
     }
 }
 
@@ -655,60 +595,72 @@ impl WriteUnion for UnionBuilder {
     type TupleWriter = StructBuilder<Self>;
     type StructWriter = StructBuilder<Self>;
 
-    fn write_unit(mut self, name: VariantName) -> io::Result<Self> {
+    fn write_unit(mut self, name: VariantName) -> Result<Self, IoError> {
         self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
-        self.writer = WriteUnion::write_unit(self.writer, name)?;
+        self.writer.write_variant(name);
         Ok(self)
     }
 
     fn write_tuple(
         mut self,
         name: VariantName,
-        inner: impl FnOnce(Self::TupleWriter) -> io::Result<Self>,
-    ) -> io::Result<Self> {
+        inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        self.writer.write_variant(name);
         let lib = self.lib.clone();
-        let (writer, remnant) = self.into_split();
-        let mut clone = remnant._fork();
-        let mut lib_builder = clone.parent;
-        let writer = writer.write_tuple(name, |d| {
-            let (writer, _) = d.into_parent_split();
-            let mut reconstructed_self = Self::from_split(writer, remnant);
-            let struct_writer = StructWriter::unnamed(reconstructed_self, true);
-            let struct_builder = StructBuilder::with(lib, None, struct_writer, false);
-            reconstructed_self = inner(struct_builder)?;
-            lib_builder = reconstructed_self.parent;
-            Ok(reconstructed_self.writer)
-        })?;
-        clone.parent = lib_builder;
-        self = Self::from_split(writer, clone);
-        Ok(self)
+        let struct_writer = StructWriter::unnamed(self, true);
+        let struct_builder = StructBuilder::with(lib, None, struct_writer, false);
+        inner(struct_builder)
     }
 
     fn write_struct(
         mut self,
         name: VariantName,
-        inner: impl FnOnce(Self::StructWriter) -> io::Result<Self>,
-    ) -> io::Result<Self> {
+        inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        self.writer.write_variant(name);
         let lib = self.lib.clone();
-        let (writer, remnant) = self.into_split();
-        let mut clone = remnant._fork();
-        let mut lib_builder = clone.parent;
-        let writer = writer.write_struct(name, |d| {
-            let (writer, _) = d.into_parent_split();
-            let mut reconstructed_self = Self::from_split(writer, remnant);
-            let struct_writer = StructWriter::unnamed(reconstructed_self, false);
-            let struct_builder = StructBuilder::with(lib, None, struct_writer, false);
-            reconstructed_self = inner(struct_builder)?;
-            lib_builder = reconstructed_self.parent;
-            Ok(reconstructed_self.writer)
-        })?;
-        clone.parent = lib_builder;
-        self = Self::from_split(writer, clone);
+        let struct_writer = StructWriter::unnamed(self, false);
+        let struct_builder = StructBuilder::with(lib, None, struct_writer, false);
+        inner(struct_builder)
+    }
+
+    fn complete(self) -> Self::Parent {
+        self.writer.complete_write();
+        self._complete_union()
+    }
+}
+
+impl DefineEnum for UnionBuilder {
+    type Parent = LibBuilder;
+    type EnumWriter = UnionBuilder;
+
+    fn define_variant(mut self, name: VariantName) -> Self {
+        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.writer.define_variant(name.clone());
+        self._define_variant(&name);
+        self
+    }
+
+    fn complete(mut self) -> Self::EnumWriter {
+        let ty = self._build_enum();
+        self.writer.complete_definition();
+        self.parent = self.parent.report_compiled(self.lib.clone(), self.name.clone(), ty);
+        self
+    }
+}
+
+impl WriteEnum for UnionBuilder {
+    type Parent = LibBuilder;
+
+    fn write_variant(mut self, name: VariantName) -> Result<Self, IoError> {
+        self.parent = self.parent.report_compiled(self.lib.clone(), None, Ty::UNIT);
+        self.writer.write_variant(name);
         Ok(self)
     }
 
-    fn complete(self) -> LibBuilder {
-        let ty = self._build_union();
-        self._complete_write(ty)
+    fn complete(self) -> Self::Parent {
+        self.writer.complete_write();
+        self._complete_enum()
     }
 }

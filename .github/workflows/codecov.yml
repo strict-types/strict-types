@@ -15,11 +15,27 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+defaults:
+  run:
+    working-directory: strict-types
+
 jobs:
   codecov:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: llvm-tools-preview
@@ -33,6 +49,7 @@ jobs:
       - name: Upload coverage data to codecov
         uses: codecov/codecov-action@v4
         with:
+          working-directory: strict-types
           flags: rust
           files: lcov.info
           fail_ci_if_error: true

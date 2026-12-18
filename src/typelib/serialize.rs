@@ -21,15 +21,17 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{Display, Formatter};
+use std::fmt::{self, Display, Formatter};
+use std::io;
 use std::path::Path;
-use std::{fmt, io};
 
-use amplify::confinement::U24 as U24MAX;
+use amplify::confined::U24MAX;
+use amplify::io::StdIo;
 use baid64::DisplayBaid64;
-use encoding::{StreamWriter, StrictDeserialize, StrictEncode, StrictSerialize, StrictWriter};
 
-use crate::{StlFormat, SymbolicLib, TypeLib};
+use crate::{
+    StlFormat, StrictDeserialize, StrictEncode, StrictSerialize, StrictWriter, SymbolicLib, TypeLib,
+};
 
 impl StrictSerialize for TypeLib {}
 impl StrictDeserialize for TypeLib {}
@@ -57,7 +59,7 @@ impl TypeLib {
 
         match format {
             StlFormat::Binary => {
-                self.strict_encode(StrictWriter::with(StreamWriter::new::<U24MAX>(file)))?;
+                self.strict_encode(StrictWriter::stream::<U24MAX>(StdIo::new(file)))?;
             }
             #[cfg(feature = "armor")]
             StlFormat::Armored => {
@@ -167,24 +169,29 @@ impl Display for TypeLib {
 }
 
 #[cfg(feature = "armor")]
-impl armor::StrictArmor for TypeLib {
-    type Id = crate::TypeLibId;
-    const PLATE_TITLE: &'static str = "STRICT TYPE LIB";
+mod _armor {
+    use armor::ArmorHeader;
 
-    fn armor_id(&self) -> Self::Id { self.id() }
+    use crate::typelib::TypeLibId;
+    use crate::util::strict_armor::impl_ascii_armor;
+    use crate::{StrictArmor, TypeLib};
 
-    fn armor_headers(&self) -> Vec<armor::ArmorHeader> {
-        use armor::ArmorHeader;
+    impl StrictArmor for TypeLib {
+        type Id = TypeLibId;
+        const PLATE_TITLE: &'static str = "STRICT TYPE LIB";
 
-        use crate::Dependency;
-
-        let mut headers = vec![ArmorHeader::new("Name", self.name.to_string())];
-        if !self.dependencies.is_empty() {
-            headers.push(ArmorHeader::with(
-                "Dependencies",
-                self.dependencies.iter().map(Dependency::to_string),
-            ));
+        fn armor_id(&self) -> Self::Id { self.id() }
+        fn armor_headers(&self) -> Vec<ArmorHeader> {
+            let mut headers = vec![ArmorHeader::new("Name", self.name.to_string())];
+            if !self.dependencies.is_empty() {
+                headers.push(ArmorHeader::with(
+                    "Dependencies",
+                    self.dependencies.iter().map(ToString::to_string),
+                ));
+            }
+            headers
         }
-        headers
     }
+
+    impl_ascii_armor!(TypeLib);
 }

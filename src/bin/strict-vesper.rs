@@ -24,9 +24,8 @@
 use std::fs::File;
 use std::io::Write;
 
-use strict_encoding::{libname, STRICT_TYPES_LIB};
 use strict_types::stl::std_stl;
-use strict_types::{LibBuilder, SystemBuilder, TypeLib};
+use strict_types::{libname, LibBuilder, SystemBuilder, TypeLib, STRICT_TYPES_LIB};
 
 fn main() {
     let std = std_stl();

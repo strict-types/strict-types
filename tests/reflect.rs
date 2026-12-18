@@ -22,13 +22,18 @@
 // the License.
 
 #[macro_use]
-extern crate strict_encoding;
+extern crate strict_types;
 
-use armor::AsciiArmor;
-use strict_encoding::STRICT_TYPES_LIB;
-use strict_types::stl::std_stl;
+use std::{env, fs};
+
+use amplify::confined::U24MAX;
+use strict_types::armor::{ArmorParseError, AsciiArmor};
+use strict_types::stl::{std_stl, std_sym, strict_types_stl, strict_types_sym};
 use strict_types::typesys::SystemBuilder;
-use strict_types::{LibBuilder, SymbolicSys, TypeLib};
+use strict_types::{
+    LibBuilder, StlFormat, StrictArmorError, StrictSerialize, SymbolicSys, TypeLib, TypeSystem,
+    STRICT_TYPES_LIB,
+};
 
 fn lib() -> TypeLib {
     let std = std_stl();
@@ -69,11 +74,161 @@ fn symbols() {
     println!("{s}");
     let sys2 = SymbolicSys::from_ascii_armored_str(&s).unwrap();
     assert_eq!(sys, sys2);
+
+    let ts = sys.into_type_system();
+    let ts_armored = ts.to_ascii_armored_string();
+    let ts2 = TypeSystem::from_ascii_armored_str(&ts_armored).unwrap();
+    assert_eq!(ts, ts2);
+}
+
+#[test]
+fn armor_error_cases() {
+    let std = std_stl();
+    let valid = std.to_ascii_armored_string();
+
+    let no_id: String =
+        valid.lines().filter(|line| !line.starts_with("Id:")).collect::<Vec<_>>().join("\n");
+    assert!(matches!(TypeLib::from_ascii_armored_str(&no_id), Err(StrictArmorError::MissedId)));
+
+    let dup_id_values =
+        valid.replacen(&format!("Id: {}", std.id()), &format!("Id: {}, {}", std.id(), std.id()), 1);
+    assert!(matches!(
+        TypeLib::from_ascii_armored_str(&dup_id_values),
+        Err(StrictArmorError::MultipleIds)
+    ));
+
+    let wrong_id = valid.replacen(
+        &format!("Id: {}", std.id()),
+        &format!("Id: {}", strict_types_stl().id()),
+        1,
+    );
+    assert!(matches!(
+        TypeLib::from_ascii_armored_str(&wrong_id),
+        Err(StrictArmorError::MismatchedId { .. })
+    ));
+
+    let checksum_line = valid.lines().find(|line| line.starts_with("Check-SHA256: ")).unwrap();
+    let checksum = checksum_line.trim_start_matches("Check-SHA256: ");
+    let corrupted = if checksum.starts_with('0') { "1" } else { "0" };
+    let bad_checksum_line = format!("Check-SHA256: {corrupted}{}", &checksum[1..]);
+    let bad_checksum = valid.replacen(checksum_line, &bad_checksum_line, 1);
+    assert!(matches!(
+        TypeLib::from_ascii_armored_str(&bad_checksum),
+        Err(StrictArmorError::Armor(ArmorParseError::MismatchedChecksum))
+    ));
+}
+
+#[test]
+fn golden_stl_and_sta_parity() {
+    const STD_HEADER: &str = "
+  Description: Strict types standard library
+  Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
+  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  License: Apache-2.0";
+    const ST_HEADER: &str = "
+  Description: Confined generalized algebraic data types (GADT)
+  Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
+  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  License: Apache-2.0";
+
+    let std = std_stl();
+    let std_bytes = std.to_strict_serialized::<U24MAX>().unwrap();
+    let expected_std_stl = fs::read("stl/Std@0.1.0.stl").unwrap();
+    assert_eq!(std_bytes.as_slice(), expected_std_stl.as_slice());
+
+    let expected_std_sta = fs::read_to_string("stl/Std@0.1.0.sta").unwrap();
+    assert_eq!(format!("{}\n", std.to_ascii_armored_string()), expected_std_sta);
+    assert_eq!(TypeLib::from_ascii_armored_str(&expected_std_sta).unwrap(), std);
+
+    let st = strict_types_stl();
+    let st_bytes = st.to_strict_serialized::<U24MAX>().unwrap();
+    let expected_st_stl = fs::read("stl/StrictTypes@0.1.0.stl").unwrap();
+    assert_eq!(st_bytes.as_slice(), expected_st_stl.as_slice());
+
+    let expected_st_sta = fs::read_to_string("stl/StrictTypes@0.1.0.sta").unwrap();
+    assert_eq!(format!("{}\n", st.to_ascii_armored_string()), expected_st_sta);
+    assert_eq!(TypeLib::from_ascii_armored_str(&expected_st_sta).unwrap(), st);
+
+    let out_dir = env::temp_dir().join(format!("strict-types-golden-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    fs::create_dir_all(&out_dir).unwrap();
+
+    for fmt in [StlFormat::Binary, StlFormat::Armored, StlFormat::Source] {
+        std.serialize(fmt, Some(&out_dir), "0.1.0", Some(STD_HEADER)).unwrap();
+        st.serialize(fmt, Some(&out_dir), "0.1.0", Some(ST_HEADER)).unwrap();
+    }
+
+    assert_eq!(fs::read(out_dir.join("Std@0.1.0.stl")).unwrap(), expected_std_stl);
+    assert_eq!(fs::read_to_string(out_dir.join("Std@0.1.0.sta")).unwrap(), expected_std_sta);
+    let expected_std_sty = fs::read_to_string("stl/Std@0.1.0.sty").unwrap();
+    assert_eq!(fs::read_to_string(out_dir.join("Std@0.1.0.sty")).unwrap(), expected_std_sty);
+
+    assert_eq!(fs::read(out_dir.join("StrictTypes@0.1.0.stl")).unwrap(), expected_st_stl);
+    assert_eq!(fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sta")).unwrap(), expected_st_sta);
+    let expected_st_sty = fs::read_to_string("stl/StrictTypes@0.1.0.sty").unwrap();
+    assert_eq!(fs::read_to_string(out_dir.join("StrictTypes@0.1.0.sty")).unwrap(), expected_st_sty);
+
+    fs::remove_dir_all(&out_dir).unwrap();
+}
+
+#[test]
+fn symbolic_serialize_and_display_formatting() {
+    let sym = strict_types_sym();
+    let default_str = format!("{sym}");
+    assert!(default_str.contains("@mnemonic(herman-chariot-madrid)\ndata Dependency        : "));
+
+    let alt_str = format!("{sym:#}");
+    assert!(!alt_str.contains("@mnemonic("));
+    assert!(alt_str.contains("data Dependency        : id TypeLibId, name LibName"));
+
+    let wide_str = format!("{sym:24}");
+    assert!(wide_str.contains("data Dependency               : "));
+
+    let std_lib = std_stl();
+    let std_disp = format!("{std_lib}");
+    assert!(
+        std_disp.starts_with(&format!("typelib Std -- {}\n\n-- no dependencies\n\n", std_lib.id()))
+    );
+    assert!(!std_disp.contains("@mnemonic("));
+    assert!(format!("{std_lib:24}").contains("data Bool                     : false | true"));
+
+    let st_lib = strict_types_stl();
+    let st_disp = format!("{st_lib}");
+    assert!(st_disp.starts_with(&format!(
+        "typelib StrictTypes -- {}\n\nimport Std#delete-roman-hair\n\n",
+        st_lib.id()
+    )));
+    assert!(!st_disp.contains("@mnemonic("));
+
+    let out_dir = env::temp_dir().join(format!("strict-types-sym-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    fs::create_dir_all(&out_dir).unwrap();
+
+    std_sym().serialize(Some(&out_dir), "0.1.0", None).unwrap();
+    let sym_sty = fs::read_to_string(out_dir.join("Std@0.1.0.sty")).unwrap();
+    assert!(
+        sym_sty.starts_with("{\x2d\n  Name: Std\n  Version: 0.1.0\n-}\n\n@context\ntypelib Std\n")
+    );
+
+    fs::remove_dir_all(&out_dir).unwrap();
 }
 
 #[test]
 fn type_tree() {
     let sys = sys();
     let tt = sys.type_tree("StrictTypes.TypeLib").unwrap();
-    let _ = tt.to_string();
+    let rendered = format!(
+        "{{-
+  Description: Data type layout in Vesper language
+  Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
+  Copyright (C) 2024 UBIDECO Institute. All rights reserved.
+  License: Apache-2.0
+-}}
+
+{STRICT_TYPES_LIB} vesper lexicon=types
+
+{tt}"
+    );
+    let expected = fs::read_to_string("stl/TypeLib.vesper").unwrap();
+    assert_eq!(rendered, expected);
 }

@@ -23,12 +23,12 @@
 
 use std::collections::BTreeMap;
 
-use encoding::{LibName, TypeName};
-
 use crate::typelib::{ExternRef, ExternTypes, InlineRef, InlineRef1, InlineRef2};
-use crate::{LibRef, SemId, SymbolRef, Translate, TranspileRef, Ty, TypeLibId, TypeRef};
+use crate::{
+    LibName, LibRef, SemId, SymbolRef, Translate, TranspileRef, Ty, TypeLibId, TypeName, TypeRef,
+};
 
-#[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
+#[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum SymbolError {
     /// type with semantic id `{0}` is not known to the library

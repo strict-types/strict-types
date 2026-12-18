@@ -24,28 +24,44 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Display, Formatter};
 
-use amplify::confinement::{Confined, NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyOrdSet};
-use amplify::ByteArray;
-use encoding::{LibName, LIB_EMBEDDED};
+use amplify::confined::{Confined, NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyOrdSet};
 use sha2::Digest;
-use strict_encoding::{StrictDumb, TypeName, STRICT_TYPES_LIB};
 
 use super::{LibBuilder, SymbolContext};
 use crate::ast::{PrimitiveRef, SemCommit, SEM_ID_TAG};
 use crate::typelib::{CompileError, ExternRef, NestedContext, SymbolError, TypeIndex, TypeMap};
-use crate::{Dependency, LibRef, SemId, Translate, Ty, TypeLib, TypeLibId, TypeRef};
+use crate::{
+    Dependency, LibName, LibRef, SemId, StrictDumb, Translate, Ty, TypeLib, TypeLibId, TypeName,
+    TypeRef, LIB_EMBEDDED, STRICT_TYPES_LIB,
+};
 
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
 
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct SymbolicLib {
     name: LibName,
     dependencies: TinyOrdSet<Dependency>,
     extern_types: ExternTypes,
     types: NonEmptyOrdMap<TypeName, Ty<TranspileRef>>,
+}
+
+impl SymbolicLib {
+    pub(super) fn with(
+        name: LibName,
+        dependencies: TinyOrdSet<Dependency>,
+        extern_types: ExternTypes,
+        types: NonEmptyOrdMap<TypeName, Ty<TranspileRef>>,
+    ) -> Self {
+        Self {
+            name,
+            dependencies,
+            extern_types,
+            types,
+        }
+    }
 }
 
 impl StrictDumb for SymbolicLib {
@@ -61,7 +77,7 @@ impl StrictDumb for SymbolicLib {
 
 #[derive(Clone, Eq, PartialEq, Debug, Display)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[display("{lib_name}.{ty_name}", alt = "{lib_name}.{ty_name}#{sem_id:#}")]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename = "camelCase"))]
 pub struct SymbolRef {
@@ -93,7 +109,7 @@ impl From<SymbolRef> for ExternRef {
 
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { Self::Named(strict_dumb!()) })]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { Self::Named(strict_dumb!()) }, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum TranspileRef {
     #[from(Ty<TranspileRef>)]
@@ -167,7 +183,7 @@ impl Display for TranspileRef {
     }
 }
 
-#[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
+#[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum TranspileError {
     /// type `{unknown}` referenced inside `{within}` is not known.

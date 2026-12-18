@@ -21,13 +21,12 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use amplify::confinement::Confined;
-use encoding::Primitive;
+use amplify::confined::Confined;
 
 use super::vesper::{Attr, Pred, TypeVesper};
 use crate::ast::ItemCase;
 use crate::typesys::{NestedCase, TypeInfo};
-use crate::Ty;
+use crate::{Primitive, Ty};
 
 impl TypeInfo {
     pub(super) fn to_vesper(&self) -> TypeVesper {
@@ -148,7 +147,7 @@ impl TypeInfo {
             subject,
             predicate,
             attributes: Confined::from_checked(attributes),
-            content: none!(),
+            content: Default::default(),
             comment,
         }
     }

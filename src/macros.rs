@@ -22,29 +22,199 @@
 // the License.
 
 #[macro_export]
+macro_rules! strict_dumb {
+    () => {
+        $crate::StrictDumb::strict_dumb()
+    };
+}
+
+#[macro_export]
+macro_rules! impl_strict_newtype {
+    ($ty:ident, $lib:expr) => {
+        impl_strict_newtype!($ty, $lib, Self($crate::StrictDumb::strict_dumb()));
+    };
+    ($ty:ident, $lib:expr, $dumb:expr) => {
+        impl $crate::StrictDumb for $ty {
+            fn strict_dumb() -> Self { Self::from($dumb) }
+        }
+        impl $crate::StrictType for $ty {
+            const STRICT_LIB_NAME: &'static str = $lib;
+            fn strict_build<W: $crate::TypedWrite>(
+                &self,
+                writer: W,
+            ) -> ::core::result::Result<W, $crate::IoError> {
+                writer.write_newtype::<Self>(&self.0)
+            }
+        }
+        impl $crate::StrictProduct for $ty {}
+        impl $crate::StrictTuple for $ty {
+            const FIELD_COUNT: u8 = 1;
+        }
+        impl $crate::StrictEncode for $ty {
+            fn strict_encode<W: $crate::WriteRaw>(
+                &self,
+                writer: W,
+            ) -> ::core::result::Result<W, $crate::IoError> {
+                $crate::StrictEncode::strict_encode(&self.0, writer)
+            }
+        }
+        impl $crate::StrictDecode for $ty {
+            fn strict_decode(
+                reader: &mut impl $crate::ReadRaw,
+            ) -> ::core::result::Result<Self, $crate::DecodeError> {
+                ::core::result::Result::Ok(Self($crate::StrictDecode::strict_decode(reader)?))
+            }
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! impl_strict_struct {
+    ($ty:ty, $lib:expr; $($field:ident),+ $(,)?) => {
+        impl_strict_struct!($ty, $lib; $($field => $crate::strict_dumb!()),+);
+    };
+    ($ty:ty, $lib:expr; $($field:ident => $dumb:expr),+ $(,)?) => {
+        impl $crate::StrictDumb for $ty {
+            fn strict_dumb() -> Self {
+                Self {
+                    $($field: $dumb),+
+                }
+            }
+        }
+        impl $crate::StrictType for $ty {
+            const STRICT_LIB_NAME: &'static str = $lib;
+            fn strict_build<W: $crate::TypedWrite>(
+                &self,
+                writer: W,
+            ) -> ::core::result::Result<W, $crate::IoError> {
+                use $crate::WriteStruct;
+                writer.write_struct::<Self>(|w| {
+                    ::core::result::Result::Ok(w
+                        $(.write_field(const { $crate::FieldName::from_static(stringify!($field)) }, &self.$field)?)+
+                        .complete())
+                })
+            }
+        }
+        impl $crate::StrictProduct for $ty {}
+        impl $crate::StrictStruct for $ty {
+            const ALL_FIELDS: &'static [&'static str] = &[$(stringify!($field)),+];
+        }
+        impl $crate::StrictEncode for $ty {
+            fn strict_encode<W: $crate::WriteRaw>(
+                &self,
+                writer: W,
+            ) -> ::core::result::Result<W, $crate::IoError> {
+                $( let writer = $crate::StrictEncode::strict_encode(&self.$field, writer)?; )+
+                ::core::result::Result::Ok(writer)
+            }
+        }
+        impl $crate::StrictDecode for $ty {
+            fn strict_decode(
+                reader: &mut impl $crate::ReadRaw,
+            ) -> ::core::result::Result<Self, $crate::DecodeError> {
+                $( let $field = $crate::StrictDecode::strict_decode(reader)?; )+
+                ::core::result::Result::Ok(Self { $($field),+ })
+            }
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! ident {
+    ($name:literal) => {
+        const { $crate::Ident::from_static($name) }
+    };
+    ($name:expr) => {
+        $crate::Ident::try_from($name)
+            .expect("hardcoded parameter is not a valid identifier name")
+    };
+    ($fmt:literal, $($arg:expr),+) => {{
+        $crate::Ident::try_from($crate::__format!($fmt, $($arg),+))
+            .unwrap_or_else(|_| panic!("invalid identifier name from formatter"))
+    }};
+}
+
+#[macro_export]
+macro_rules! tn {
+    ($name:literal) => {
+        const { $crate::TypeName::from_static($name) }
+    };
+    ($name:expr) => {
+        $crate::TypeName::try_from($name).expect("hardcoded parameter is not a valid type name")
+    };
+    ($fmt:literal, $($arg:expr),+) => {{
+        $crate::TypeName::try_from($crate::__format!($fmt, $($arg),+))
+            .unwrap_or_else(|_| panic!("invalid type name from formatter"))
+    }};
+}
+
+#[macro_export]
+macro_rules! vname {
+    ($name:literal) => {
+        const { $crate::VariantName::from_static($name) }
+    };
+    ($name:expr) => {
+        $crate::VariantName::try_from($name)
+            .expect("hardcoded parameter is not a valid variant name")
+    };
+    ($fmt:literal, $($arg:expr),+) => {{
+        $crate::VariantName::try_from($crate::__format!($fmt, $($arg),+))
+            .unwrap_or_else(|_| panic!("invalid variant name from formatter"))
+    }};
+}
+
+#[macro_export]
+macro_rules! fname {
+    ($name:literal) => {
+        const { $crate::FieldName::from_static($name) }
+    };
+    ($name:expr) => {
+        $crate::FieldName::try_from($name).expect("hardcoded parameter is not a valid field name")
+    };
+    ($fmt:literal, $($arg:expr),+) => {{
+        $crate::FieldName::try_from($crate::__format!($fmt, $($arg),+))
+            .unwrap_or_else(|_| panic!("invalid field name from formatter"))
+    }};
+}
+
+#[macro_export]
+macro_rules! libname {
+    ($name:literal) => {
+        const { $crate::LibName::from_static($name) }
+    };
+    ($name:expr) => {
+        $crate::LibName::try_from($name).expect("hardcoded parameter is not a valid library name")
+    };
+    ($fmt:literal, $($arg:expr),+) => {{
+        $crate::LibName::try_from($crate::__format!($fmt, $($arg),+))
+            .unwrap_or_else(|_| panic!("invalid library name from formatter"))
+    }};
+}
+
+#[macro_export]
 macro_rules! fields {
     { $($value:expr),+ $(,)? } => {
         {
-            let vec = vec![
+            let vec = $crate::__vec![
                 $($value),+
             ];
-            ::amplify::confinement::Confined::try_from(vec).expect("too many fields").into()
+            ::amplify::confined::Confined::try_from(vec).expect("too many fields").into()
         }
     };
     { $($key:literal => $value:expr),+ $(,)? } => {
         {
-            let vec = vec![
-                $( $crate::ast::Field { name: fname!($key), ty: $value } ),+
+            let vec = $crate::__vec![
+                $( $crate::ast::Field { name: const { $crate::FieldName::from_static($key) }, ty: $value } ),+
             ];
-            ::amplify::confinement::Confined::try_from(vec).expect("too many fields").into()
+            ::amplify::confined::Confined::try_from(vec).expect("too many fields").into()
         }
     };
     { $($key:expr => $value:expr),+ $(,)? } => {
         {
-            let vec = vec![
+            let vec = $crate::__vec![
                 $( $crate::ast::Field { name: $key, ty: $value } ),+
             ];
-            ::amplify::confinement::Confined::try_from(vec).expect("too many fields").into()
+            ::amplify::confined::Confined::try_from(vec).expect("too many fields").into()
         }
     }
 }
@@ -53,46 +223,46 @@ macro_rules! fields {
 macro_rules! variants {
     { $($key:expr => $tag:literal => $value:expr),+ $(,)? } => {
         {
-            let mut m = ::std::collections::BTreeMap::new();
+            let mut m = $crate::__BTreeMap::new();
             $(
-                assert!(m.insert(::strict_encoding::Variant::named($tag, vname!($key)), $value.into()).is_none(), "repeated field");
+                assert!(m.insert($crate::Variant::named($tag, $crate::VariantName::try_from($key).expect("invalid variant name")), $value.into()).is_none(), "repeated field");
             )+
-            ::amplify::confinement::Confined::try_from(m).expect("too many variants").into()
+            ::amplify::confined::Confined::try_from(m).expect("too many variants").into()
         }
     };
     { $($key:expr => $value:expr),+ $(,)? } => {
         {
             let mut tag = 0u8;
-            let mut m = ::std::collections::BTreeMap::new();
+            let mut m = $crate::__BTreeMap::new();
             $(
-                assert!(m.insert(::strict_encoding::Variant::named(tag, vname!($key)), $value.into()).is_none(), "repeated field");
+                assert!(m.insert($crate::Variant::named(tag, $crate::VariantName::try_from($key).expect("invalid variant name")), $value.into()).is_none(), "repeated field");
                 #[allow(unused_assignments)] {
                     tag += 1;
                 }
             )+
-            ::amplify::confinement::Confined::try_from(m).expect("too many fields").into()
+            ::amplify::confined::Confined::try_from(m).expect("too many fields").into()
         }
     };
     { $from:literal..=$to:literal } => {
         {
-            let mut m = ::std::collections::BTreeSet::new();
+            let mut m = $crate::__BTreeSet::new();
             for tag in $from..=$to {
-                assert!(m.insert(::strict_encoding::Variant::named(tag, format!("_{}", tag).try_into().unwrap())), "repeated enum variant");
+                assert!(m.insert($crate::Variant::named(tag, $crate::__format!("_{}", tag).try_into().unwrap())), "repeated enum variant");
             }
-            ::amplify::confinement::Confined::try_from(m).expect("too many enum variants").into()
+            ::amplify::confined::Confined::try_from(m).expect("too many enum variants").into()
         }
     };
     { $($key:expr),+ $(,)? } => {
         {
             let mut tag = 0u8;
-            let mut m = ::std::collections::BTreeSet::new();
+            let mut m = $crate::__BTreeSet::new();
             $(
-                assert!(m.insert(::strict_encoding::Variant::named(tag, vname!($key))), "repeated enum variant");
+                assert!(m.insert($crate::Variant::named(tag, $crate::VariantName::try_from($key).expect("invalid variant name"))), "repeated enum variant");
                 #[allow(unused_assignments)] {
                     tag += 1;
                 }
             )+
-            ::amplify::confinement::Confined::try_from(m).expect("too many enum variants").into()
+            ::amplify::confined::Confined::try_from(m).expect("too many enum variants").into()
         }
     };
 }

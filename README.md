@@ -24,14 +24,14 @@ and confined way. It is developed with [type theory] in mind.
 Strict Types are:
 
 * __schema-based__ (with the schema being strict encoding notation),
-* __semantic__, i.e. defines types not just as they are layed out in memory,
+* __semantic__, i.e. defines types not just as they are laid out in memory,
   but also depending on their meaning,
 * __deterministic__, i.e. produces the same result for a given type,
-* __portabile__, i.e. can run on ahy hardware architecture and OS, including
+* __portable__, i.e. can run on any hardware architecture and OS, including
   low-performant embedded systems,
 * __confined__, i.e. provides guarantees and static analysis on a maximum size
   of the typed data,
-* __formally verifiabile__.
+* __formally verifiable__.
 
 To learn more about strict encoding [read the spec](https://strict-types.org).
 
@@ -45,26 +45,53 @@ Strict types works with type definitions. It allows:
 - composing types into type libraries;
 - versioning type libraries basing on the semantic types;
 
-The library allows to generate & compile strict type libraries (STL) from rust
-types implementing `StrictEncoding` trait -- and ensures that the
-deserialization with `StrictDecode` follows the same memory and semantic layout.
+### v3.0 Architecture
 
-## Strict Types Library
+Starting with v3.0, type-system schema introspection and confined binary serialization are cleanly
+separated:
 
-The library is able to reflect on itself, producing replica of its rust data
-types in strict types system.
+- **`strict_types`** (this repository): owns `StrictType`, `StrictDumb`,
+  `#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]` (via
+  [`strict_types_derive`](./derive), defaulting the target crate to `strict_types`), Strict Type
+  System AST metadata (`Ident`, `TypeName`, `FieldName`, `VariantName`, `LibName`, `Primitive`,
+  `Sizing`, `Variant`), `Std` and `StrictTypes` STL schema building (`LibBuilder`, `TypeLib`,
+  `SymbolicLib`, `TypeSystem`, `SymbolicSys`), semantic type commitments (`SemId`), `StrictVal`
+  value reflection, and `serde` integration, while re-exporting `strict_encoding` binary
+  serialization traits.
+- **[`strict_encoding`](https://github.com/strict-types/strict-encoding)**: pure `no_std`-compatible
+  (requiring `alloc`), `unsafe`-forbidden deterministic and confined binary serialization
+  (`StrictEncode`, `StrictDecode`, `StrictSerialize`, `StrictDeserialize`, `StrictWriter`,
+  `StrictReader`, `WriteRaw`, `ReadRaw`, and `#[derive(StrictEncode, StrictDecode)]`).
 
-Strict types library id:
-`stl:9KALDYR8Nyjq4FdMW6kYoL7vdkWnqPqNuFnmE9qHpNjZ#lagoon-rodent-option`
+Both derive crates share the `#[strict_type(...)]` attribute syntax, so types deriving
+`#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]` need only a single attribute.
 
-Import this lib by putting in the file header
-`import lagoon_rodent_option_9KALDYR8Nyjq4FdMW6kYoL7vdkWnqPqNuFnmE9qHpNjZ as StrictTypes`
+### Feature flags
 
-Source code can be found in [`stl/StrictTypes.sty`] file.
+- `vesper` *(enabled by default)*: enables declarative Vesper structural type layout rendering.
+- `armor`: enables Base85 ASCII-armored serialization (`StrictArmor` / `AsciiArmor`) for `TypeLib`,
+  `SymbolicSys`, and `TypeSystem`.
+- `stl`: enables both `armor` and `vesper` along with the `std-stl`, `strict-stl`, and
+  `strict-vesper` CLI binaries.
+- `serde`: enables `serde` (`Serialize` / `Deserialize`) across AST metadata, type libraries, type
+  systems, and `StrictVal` conversions (`serde_json`, `serde_yaml`, `toml`).
+- `all`: enables `vesper`, `armor`, `stl`, and `serde`.
+
+## Strict Types Libraries
+
+The library reflects on itself and the standard type set, producing replicas of its Rust data types
+in the strict type system:
+
+- **`Std`** library id:
+  `stl:gonrTQ8L-cFSvdEs-F6MHXnS-MDplxjy-8_lZ5j5-_lY8MWo#delete-roman-hair`
+  ([`stl/Std@0.1.0.sty`](stl/Std@0.1.0.sty))
+- **`StrictTypes`** library id:
+  `stl:6Z6S5ztA-l3_RfoW-uOIW~K0-04t7R_3-KIiByhE-1W4rPFA#henry-heart-survive`
+  ([`stl/StrictTypes@0.1.0.sty`](stl/StrictTypes@0.1.0.sty))
 
 ## Contributing
 
-[CONTRIBUTING.md](../CONTRIBUTING.md)
+[CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ## License
 

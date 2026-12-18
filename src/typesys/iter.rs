@@ -23,14 +23,12 @@
 
 use std::mem::swap;
 
-use amplify::confinement::{Confined, TinyVec};
-use encoding::Sizing;
-use strict_encoding::STRICT_TYPES_LIB;
+use amplify::confined::{Confined, TinyVec};
 
 use crate::ast::ItemCase;
 use crate::layout::MemoryLayout;
 use crate::typesys::TypeFqn;
-use crate::{ast, SemId, SymbolicSys, Ty};
+use crate::{ast, SemId, Sizing, SymbolicSys, Ty, STRICT_TYPES_LIB};
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct TypeTree<'sys> {
@@ -86,7 +84,7 @@ impl std::fmt::Display for TypeTree<'_> {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = custom)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 pub enum NestedCase {
     #[strict_type(tag = 0x0)]
     NewType(Option<TypeFqn>),
@@ -116,7 +114,7 @@ pub struct NestedInfo<'sys> {
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 pub struct TypeInfo {
     pub depth: u32,
     pub ty: Ty<SemId>,

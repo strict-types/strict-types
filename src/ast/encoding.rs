@@ -21,51 +21,70 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::BTreeMap;
-use std::io;
+use alloc::collections::BTreeMap;
 
-use amplify::confinement::TinyOrdMap;
-use encoding::VariantName;
-use strict_encoding::{
-    DecodeError, StrictDecode, StrictDumb, StrictEncode, StrictType, TypedRead, TypedWrite,
-    Variant, STRICT_TYPES_LIB,
+use amplify::confined::{Confined, TinyOrdMap};
+
+use crate::ast::{TypeRef, UnionVariants};
+use crate::{
+    DecodeError, IoError, ReadRaw, StrictDecode, StrictDumb, StrictEncode, StrictProduct,
+    StrictTuple, StrictType, TypedWrite, Variant, VariantName, WriteRaw, STRICT_TYPES_LIB,
 };
 
-use crate::ast::ty::UnionVariants;
-use crate::TypeRef;
-
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
-struct VariantInfo<Ref: TypeRef> {
-    name: VariantName,
-    ty: Ref,
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
+pub struct VariantInfo<Ref: TypeRef> {
+    pub name: VariantName,
+    pub ty: Ref,
 }
 
-impl<Ref: TypeRef> StrictEncode for UnionVariants<Ref> {
-    fn strict_encode<W: TypedWrite>(&self, writer: W) -> io::Result<W> {
-        let fields = TinyOrdMap::try_from_iter(self.iter().map(|(variant, ty)| {
-            (variant.tag, VariantInfo {
-                name: variant.name.clone(),
-                ty: ty.clone(),
+impl<Ref: TypeRef> UnionVariants<Ref> {
+    fn to_encoded_map(&self) -> TinyOrdMap<u8, VariantInfo<Ref>> {
+        let map = self
+            .iter()
+            .map(|(variant, ty)| {
+                (variant.tag, VariantInfo {
+                    name: variant.name.clone(),
+                    ty: ty.clone(),
+                })
             })
-        }))
-        .expect("guaranteed by Variant type");
+            .collect::<BTreeMap<_, _>>();
+        Confined::try_from(map).expect("UnionVariants <= 255 invariant")
+    }
+}
+
+impl<Ref: TypeRef> StrictType for UnionVariants<Ref> {
+    const STRICT_LIB_NAME: &'static str = STRICT_TYPES_LIB;
+
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        let fields = self.to_encoded_map();
         writer.write_newtype::<Self>(&fields)
     }
 }
+
+impl<Ref: TypeRef> StrictProduct for UnionVariants<Ref> {}
+
+impl<Ref: TypeRef> StrictTuple for UnionVariants<Ref> {
+    const FIELD_COUNT: u8 = 1;
+}
+
+impl<Ref: TypeRef> StrictEncode for UnionVariants<Ref> {
+    fn strict_encode<W: WriteRaw>(&self, writer: W) -> Result<W, IoError> {
+        self.to_encoded_map().strict_encode(writer)
+    }
+}
+
 impl<Ref: TypeRef> StrictDecode for UnionVariants<Ref> {
-    fn strict_decode(reader: &mut impl TypedRead) -> Result<Self, DecodeError> {
-        let read = TinyOrdMap::<u8, VariantInfo<Ref>>::strict_decode(reader)?;
-        let mut inner = BTreeMap::new();
-        for (tag, info) in read {
-            inner.insert(
-                Variant {
-                    name: info.name,
-                    tag,
-                },
-                info.ty,
-            );
+    fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
+        let map = TinyOrdMap::<u8, VariantInfo<Ref>>::strict_decode(reader)?;
+        let mut set = BTreeMap::new();
+        for (tag, info) in map {
+            if set.insert(Variant::named(tag, info.name), info.ty).is_some() {
+                return Err(DecodeError::RepeatedMapValue);
+            }
         }
-        UnionVariants::try_from(inner).map_err(DecodeError::from)
+        let inner = Confined::try_from(set)?;
+        Ok(UnionVariants::from(inner))
     }
 }

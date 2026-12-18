@@ -25,22 +25,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Debug, Display, Formatter};
 use std::ops::Deref;
 
-use amplify::confinement::{Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
-use amplify::{confinement, Wrapper};
-use encoding::VariantName;
-use strict_encoding::{
-    FieldName, Primitive, Sizing, StrictDecode, StrictDumb, StrictEncode, Variant, STRICT_TYPES_LIB,
-};
+use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
+use amplify::Wrapper;
 
 use super::id::SemCommit;
 use crate::ast::Iter;
+use crate::{
+    FieldName, Primitive, Sizing, StrictDecode, StrictDumb, StrictEncode, StrictType, Variant,
+    VariantName, STRICT_TYPES_LIB,
+};
 
 /// Glue for constructing ASTs.
 pub trait TypeRef:
-    SemCommit + Clone + StrictEncode + StrictDecode + StrictDumb + Eq + Debug + Sized
+    SemCommit + Clone + StrictType + StrictEncode + StrictDecode + StrictDumb + Eq + Debug + Sized
 {
     fn as_ty(&self) -> Option<&Ty<Self>> { None }
-    fn type_refs(&self) -> Iter<Self> { Iter::from(self) }
+    fn type_refs(&self) -> Iter<'_, Self> { Iter::from(self) }
 
     fn is_compound(&self) -> bool { false }
     fn is_byte(&self) -> bool { false }
@@ -54,7 +54,7 @@ pub trait PrimitiveRef: TypeRef {
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Display)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = repr, into_u8, try_from_u8)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = repr, into_u8, try_from_u8, crate)]
 #[display(lowercase)]
 #[repr(u8)]
 pub enum Cls {
@@ -107,7 +107,7 @@ impl<Ref: TypeRef> Ty<Ref> {
 
 #[derive(Clone, PartialEq, Eq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = custom)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Ty<Ref: TypeRef> {
     #[strict_type(tag = 0)]
@@ -197,7 +197,7 @@ impl<Ref: TypeRef> Ty<Ref> {
 
     pub fn is_char_enum(&self) -> bool {
         if let Ty::Tuple(fields) = self {
-            fields.first().and_then(Ref::as_ty).map(Self::is_char_enum).unwrap_or_default()
+            fields.first().as_ty().map(Self::is_char_enum).unwrap_or_default()
         } else if let Ty::Enum(variants) = self {
             variants.iter().all(|variant| (32..=127).contains(&variant.tag))
         } else {
@@ -238,9 +238,7 @@ impl<Ref: TypeRef> Ty<Ref> {
     pub fn as_wrapped_ty(&self) -> Option<&Ty<Ref>> {
         if let Ty::Tuple(fields) = self {
             if fields.len() == 1 {
-                if let Some(inner) = fields.first() {
-                    return inner.as_ty();
-                }
+                return fields.first().as_ty();
             }
         }
         None
@@ -289,7 +287,7 @@ where Ref: Display
 
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = custom)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 pub enum ItemCase {
     #[strict_type(tag = 0)]
     UnnamedField(u8),
@@ -344,9 +342,9 @@ impl<Ref: TypeRef> Ty<Ref> {
     pub fn is_unicode_char(&self) -> bool { matches!(self, x if x == &Ty::UNICODE) }
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Field<Ref: TypeRef> {
     pub name: FieldName,
@@ -365,9 +363,9 @@ where Ref: Display
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!("dumb" => Ref::strict_dumb()))]
+#[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!("dumb" => Ref::strict_dumb()), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct NamedFields<Ref: TypeRef>(NonEmptyVec<Field<Ref>, { u8::MAX as usize }>);
+pub struct NamedFields<Ref: TypeRef>(#[from] NonEmptyVec<Field<Ref>, { u8::MAX as usize }>);
 
 impl<Ref: TypeRef> Wrapper for NamedFields<Ref> {
     type Inner = NonEmptyVec<Field<Ref>, { u8::MAX as usize }>;
@@ -386,7 +384,7 @@ impl<Ref: TypeRef> Deref for NamedFields<Ref> {
 }
 
 impl<Ref: TypeRef> TryFrom<Vec<Field<Ref>>> for NamedFields<Ref> {
-    type Error = confinement::Error;
+    type Error = confined::Error;
 
     fn try_from(inner: Vec<Field<Ref>>) -> Result<Self, Self::Error> {
         Confined::try_from(inner).map(NamedFields::from)
@@ -440,9 +438,9 @@ where Ref: Display
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!(Ref::strict_dumb()))]
+#[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!(Ref::strict_dumb()), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct UnnamedFields<Ref: TypeRef>(NonEmptyVec<Ref, { u8::MAX as usize }>);
+pub struct UnnamedFields<Ref: TypeRef>(#[from] NonEmptyVec<Ref, { u8::MAX as usize }>);
 
 impl<Ref: TypeRef> Wrapper for UnnamedFields<Ref> {
     type Inner = NonEmptyVec<Ref, { u8::MAX as usize }>;
@@ -461,7 +459,7 @@ impl<Ref: TypeRef> Deref for UnnamedFields<Ref> {
 }
 
 impl<Ref: TypeRef> TryFrom<Vec<Ref>> for UnnamedFields<Ref> {
-    type Error = confinement::Error;
+    type Error = confined::Error;
 
     fn try_from(inner: Vec<Ref>) -> Result<Self, Self::Error> {
         Confined::try_from(inner).map(UnnamedFields::from)
@@ -506,10 +504,10 @@ where Ref: Display
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
-#[derive(StrictDumb, StrictType)]
-#[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb" => Ref::strict_dumb()))]
+#[derive(StrictDumb)]
+#[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb" => Ref::strict_dumb()), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct UnionVariants<Ref: TypeRef>(NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>);
+pub struct UnionVariants<Ref: TypeRef>(#[from] NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>);
 
 impl<Ref: TypeRef> Wrapper for UnionVariants<Ref> {
     type Inner = NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>;
@@ -528,7 +526,7 @@ impl<Ref: TypeRef> Deref for UnionVariants<Ref> {
 }
 
 impl<Ref: TypeRef> TryFrom<BTreeMap<Variant, Ref>> for UnionVariants<Ref> {
-    type Error = confinement::Error;
+    type Error = confined::Error;
 
     fn try_from(inner: BTreeMap<Variant, Ref>) -> Result<Self, Self::Error> {
         Confined::try_from(inner).map(UnionVariants::from)
@@ -641,12 +639,12 @@ where Ref: Display
 #[derive(Wrapper, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[wrapper(Deref)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb"))]
+#[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb"), crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct EnumVariants(NonEmptyOrdSet<Variant, { u8::MAX as usize }>);
+pub struct EnumVariants(#[from] NonEmptyOrdSet<Variant, { u8::MAX as usize }>);
 
 impl TryFrom<BTreeSet<Variant>> for EnumVariants {
-    type Error = confinement::Error;
+    type Error = confined::Error;
 
     fn try_from(inner: BTreeSet<Variant>) -> Result<Self, Self::Error> {
         Confined::try_from(inner).map(EnumVariants::from)

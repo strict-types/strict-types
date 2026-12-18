@@ -21,16 +21,16 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use amplify::confinement::LargeVec;
-use strict_encoding::STRICT_TYPES_LIB;
+use amplify::confined::LargeVec;
 
 #[cfg(feature = "vesper")]
 use super::vesper::TypeVesper;
 use crate::typesys::{TypeInfo, TypeTree};
+use crate::STRICT_TYPES_LIB;
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 pub struct MemoryLayout {
     items: LargeVec<TypeInfo>,
 }
@@ -88,7 +88,7 @@ impl MemoryLayout {
             // - push the newly created item to stack
             let mut head = root.as_mut().expect("already set");
             for el in &path {
-                head = head.content.get_mut(*el).expect("algorithm inconsistency");
+                head = head.content.as_mut().get_mut(*el).expect("algorithm inconsistency");
             }
             path.push(head.content.len());
             head.content

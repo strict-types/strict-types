@@ -21,15 +21,121 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt;
-use std::fmt::{Display, Formatter};
+use std::fmt::{self, Debug, Display, Formatter};
+use std::hash::Hash;
 use std::ops::Range;
 
+use amplify::confined::{SmallVec, TinyVec};
 use amplify::num::{u24, u40, u48, u56};
-use encoding::{Ident, Sizing};
-use vesper::{AttrVal, Attribute, Expression, Predicate, TExpr};
 
-use crate::Cls;
+use crate::{Cls, Ident, Sizing};
+
+pub trait Predicate: Clone + Eq {
+    type Attr: Attribute;
+}
+
+pub trait Expression: Clone + Eq + Display {}
+
+pub trait Attribute: Clone + Eq {
+    type Expression: Expression;
+
+    fn is_named(&self) -> bool { self.name().is_some() }
+    fn name(&self) -> Option<Ident>;
+    fn value(&self) -> AttrVal<Self::Expression>;
+}
+
+#[derive(Clone, Eq, PartialEq, Hash, Debug, Display)]
+#[display(inner)]
+pub enum AttrVal<E: Expression> {
+    Ident(Ident),
+    Expr(E),
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
+pub struct TExpr<P: Predicate> {
+    pub subject: Ident,
+    pub predicate: P,
+    pub attributes: SmallVec<P::Attr>,
+    pub content: TinyVec<Box<TExpr<P>>>,
+    pub comment: Option<String>,
+}
+
+impl<P: Predicate> TExpr<P> {
+    pub fn display(&self) -> TExprDisplay<'_, P>
+    where P: Display {
+        TExprDisplay {
+            expr: self,
+            indent: 0,
+            tab: s!("  "),
+        }
+    }
+}
+
+pub struct TExprDisplay<'expr, P: Predicate>
+where P: Display
+{
+    expr: &'expr TExpr<P>,
+    indent: usize,
+    tab: String,
+}
+
+impl<'expr, P: Predicate> TExprDisplay<'expr, P>
+where P: Display
+{
+    pub fn indented(parent: &Self, expr: &'expr TExpr<P>) -> TExprDisplay<'expr, P> {
+        TExprDisplay {
+            expr,
+            indent: parent.indent + 1,
+            tab: parent.tab.clone(),
+        }
+    }
+}
+
+impl<P: Predicate> Display for TExprDisplay<'_, P>
+where P: Display
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        const MAX_LINE_VARS: usize = 8;
+
+        let expr = self.expr;
+        let attrs = &expr.attributes;
+
+        let indent = self.tab.repeat(self.indent);
+        write!(f, "{indent}{} {}", expr.predicate, expr.subject)?;
+
+        if !attrs.is_empty() {
+            f.write_str(": ")?;
+        }
+
+        let mut iter = expr.attributes.iter().enumerate().peekable();
+        while let Some((pos, attr)) = iter.next() {
+            if let Some(name) = attr.name() {
+                write!(f, "{name} ")?;
+            }
+            write!(f, "{}", attr.value())?;
+
+            if iter.peek().is_some() {
+                f.write_str(",")?;
+            }
+            if pos > 0 && pos % MAX_LINE_VARS == 0 {
+                write!(f, "\n{indent}{}", self.tab)?;
+            } else {
+                f.write_str(" ")?;
+            }
+        }
+
+        if let Some(comment) = &expr.comment {
+            write!(f, " -- {comment}")?;
+        }
+        writeln!(f)?;
+
+        for expr in &expr.content {
+            let display = TExprDisplay::indented(self, expr.as_ref());
+            Display::fmt(&display, f)?;
+        }
+        Ok(())
+    }
+}
 
 pub type TypeVesper = TExpr<Pred>;
 
@@ -153,14 +259,132 @@ impl Display for LenRange {
         f.write_str("..")?;
         match self.0.end {
             max if max == u16::MAX as u64 => f.write_str("<2^16"),
-            max if max == u24::MAX.into_u64() => f.write_str("<2^24"),
+            max if max == u24::MAX.to_u32() as u64 => f.write_str("<2^24"),
             max if max == u32::MAX as u64 => f.write_str("<2^32"),
-            max if max == u40::MAX.into_u64() => f.write_str("<2^40"),
-            max if max == u48::MAX.into_u64() => f.write_str("<2^48"),
-            max if max == u56::MAX.into_u64() => f.write_str("<2^56"),
+            max if max == u40::MAX.to_u64() => f.write_str("<2^40"),
+            max if max == u48::MAX.to_u64() => f.write_str("<2^48"),
+            max if max == u56::MAX.to_u64() => f.write_str("<2^56"),
             u64::MAX => f.write_str("<2^64"),
             max if max < 16 => write!(f, "{max}"),
             max => write!(f, "={max:X}.h"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use amplify::confined::Confined;
+
+    use super::*;
+    use crate::{LibBuilder, StrictEnum, StrictSum, StrictType, SystemBuilder, TypedWrite};
+
+    #[test]
+    fn texpr_display_and_len_range() {
+        let child = TExpr {
+            subject: ident!("id"),
+            predicate: Pred::Bytes,
+            attributes: small_vec![Attr::Len(32), Attr::Wrapped(Some(ident!("SemId")))],
+            content: Default::default(),
+            comment: Some(s!("identifier")),
+        };
+        let root = TExpr {
+            subject: ident!("Sample"),
+            predicate: Pred::Struct,
+            attributes: Default::default(),
+            content: tiny_vec![Box::new(child)],
+            comment: None,
+        };
+        assert_eq!(
+            root.display().to_string(),
+            "struct Sample\n  bytes id: len 32, alias SemId  -- identifier\n"
+        );
+
+        assert_eq!(LenRange::from(Sizing::U8).to_string(), "0..=FF.h");
+        assert_eq!(LenRange::from(Sizing::U16).to_string(), "0..<2^16");
+        assert_eq!(LenRange::from(Sizing::new(16, u32::MAX as u64)).to_string(), "10.h..<2^32");
+        assert_eq!(LenRange::from(Sizing::new(1, 8)).to_string(), "1..8");
+        assert_eq!(LenRange::from(Sizing::new(0, u64::MAX)).to_string(), "0..<2^64");
+    }
+
+    #[test]
+    fn vesper_handles_full_256_variant_enum() {
+        #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+        struct FullByte(u8);
+        impl From<FullByte> for u8 {
+            fn from(v: FullByte) -> u8 { v.0 }
+        }
+        impl TryFrom<u8> for FullByte {
+            type Error = crate::VariantError<u8>;
+            fn try_from(v: u8) -> Result<Self, Self::Error> { Ok(FullByte(v)) }
+        }
+        impl StrictType for FullByte {
+            const STRICT_LIB_NAME: &'static str = "TestLib";
+            fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, crate::IoError> {
+                writer.write_enum(*self)
+            }
+        }
+        const VARIANTS: [(u8, &str); 255] = {
+            let mut arr = [(0u8, ""); 255];
+            // Static table of 255 distinct variant names via macro-free lookup
+            let names: [&str; 16] =
+                ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+            let _ = names;
+            let mut i = 0;
+            while i < 255 {
+                arr[i] = (i as u8, FULL_NAMES[i]);
+                i += 1;
+            }
+            arr
+        };
+        const FULL_NAMES: [&str; 255] = [
+            "_0", "_1", "_2", "_3", "_4", "_5", "_6", "_7", "_8", "_9", "_10", "_11", "_12", "_13",
+            "_14", "_15", "_16", "_17", "_18", "_19", "_20", "_21", "_22", "_23", "_24", "_25",
+            "_26", "_27", "_28", "_29", "_30", "_31", "_32", "_33", "_34", "_35", "_36", "_37",
+            "_38", "_39", "_40", "_41", "_42", "_43", "_44", "_45", "_46", "_47", "_48", "_49",
+            "_50", "_51", "_52", "_53", "_54", "_55", "_56", "_57", "_58", "_59", "_60", "_61",
+            "_62", "_63", "_64", "_65", "_66", "_67", "_68", "_69", "_70", "_71", "_72", "_73",
+            "_74", "_75", "_76", "_77", "_78", "_79", "_80", "_81", "_82", "_83", "_84", "_85",
+            "_86", "_87", "_88", "_89", "_90", "_91", "_92", "_93", "_94", "_95", "_96", "_97",
+            "_98", "_99", "_100", "_101", "_102", "_103", "_104", "_105", "_106", "_107", "_108",
+            "_109", "_110", "_111", "_112", "_113", "_114", "_115", "_116", "_117", "_118", "_119",
+            "_120", "_121", "_122", "_123", "_124", "_125", "_126", "_127", "_128", "_129", "_130",
+            "_131", "_132", "_133", "_134", "_135", "_136", "_137", "_138", "_139", "_140", "_141",
+            "_142", "_143", "_144", "_145", "_146", "_147", "_148", "_149", "_150", "_151", "_152",
+            "_153", "_154", "_155", "_156", "_157", "_158", "_159", "_160", "_161", "_162", "_163",
+            "_164", "_165", "_166", "_167", "_168", "_169", "_170", "_171", "_172", "_173", "_174",
+            "_175", "_176", "_177", "_178", "_179", "_180", "_181", "_182", "_183", "_184", "_185",
+            "_186", "_187", "_188", "_189", "_190", "_191", "_192", "_193", "_194", "_195", "_196",
+            "_197", "_198", "_199", "_200", "_201", "_202", "_203", "_204", "_205", "_206", "_207",
+            "_208", "_209", "_210", "_211", "_212", "_213", "_214", "_215", "_216", "_217", "_218",
+            "_219", "_220", "_221", "_222", "_223", "_224", "_225", "_226", "_227", "_228", "_229",
+            "_230", "_231", "_232", "_233", "_234", "_235", "_236", "_237", "_238", "_239", "_240",
+            "_241", "_242", "_243", "_244", "_245", "_246", "_247", "_248", "_249", "_250", "_251",
+            "_252", "_253", "_254",
+        ];
+        impl StrictSum for FullByte {
+            const ALL_VARIANTS: &'static [(u8, &'static str)] = &VARIANTS;
+            fn variant_name(&self) -> &'static str { FULL_NAMES[self.0 as usize] }
+        }
+        impl StrictEnum for FullByte {}
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestLib", crate)]
+        struct WrappedFull(FullByte);
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestLib", crate)]
+        struct Container {
+            inner: Option<WrappedFull>,
+        }
+
+        let lib = LibBuilder::with("TestLib", None).transpile::<Container>().compile().unwrap();
+        let sys = SystemBuilder::new().import(lib).unwrap().finalize().unwrap();
+        let vesper = sys.type_tree("TestLib.Container").unwrap().to_layout().to_vesper();
+        // `inner` accumulates 5 wrapper/option/tag attributes + 255 `EnumVariant` attributes = 260
+        // > 255
+        let child = &vesper.content[0];
+        assert_eq!(child.attributes.len(), 260);
+        let rendered = Confined::<String, 1, 8192>::try_from(vesper.display().to_string()).unwrap();
+        assert!(rendered.contains("_254 254"));
     }
 }

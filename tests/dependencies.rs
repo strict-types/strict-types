@@ -26,15 +26,12 @@ extern crate amplify;
 #[macro_use]
 extern crate strict_types;
 
-use std::io;
-
-use strict_encoding::stl::{AlphaLodash, Bool};
-use strict_encoding::{
-    DecodeError, Ident, StrictDecode, StrictDumb, StrictEncode, StrictType, TypedRead, TypedWrite,
-    LIB_NAME_STD, STRICT_TYPES_LIB,
+use strict_types::stl::{std_stl, strict_types_stl, AlphaLodash, Bool};
+use strict_types::{
+    CompileError, DecodeError, Ident, IoError, LibBuilder, ReadRaw, StrictDecode, StrictEncode,
+    StrictType, SystemBuilder, TranspileError, TypeLib, TypedWrite, WriteRaw, LIB_NAME_STD,
+    STRICT_TYPES_LIB,
 };
-use strict_types::stl::{std_stl, strict_types_stl};
-use strict_types::{CompileError, LibBuilder, SystemBuilder, TranspileError, TypeLib};
 
 const LIB: &str = "Test";
 
@@ -43,12 +40,15 @@ pub struct Void;
 
 impl StrictType for Void {
     const STRICT_LIB_NAME: &'static str = LIB;
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        writer.write_unit::<Self>()
+    }
 }
 impl StrictEncode for Void {
-    fn strict_encode<W: TypedWrite>(&self, writer: W) -> io::Result<W> { Ok(writer) }
+    fn strict_encode<W: WriteRaw>(&self, writer: W) -> Result<W, IoError> { Ok(writer) }
 }
 impl StrictDecode for Void {
-    fn strict_decode(_reader: &mut impl TypedRead) -> Result<Self, DecodeError> { Ok(Void) }
+    fn strict_decode(_reader: &mut impl ReadRaw) -> Result<Self, DecodeError> { Ok(Void) }
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]

@@ -21,20 +21,24 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+#![allow(rustdoc::private_intra_doc_links)]
+
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Index;
 
-use amplify::confinement::{self, MediumOrdSet, SmallOrdSet};
-use encoding::{StrictDeserialize, StrictSerialize, STRICT_TYPES_LIB};
+use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 
 use crate::typesys::{translate, SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree};
 use crate::typify::TypeSpec;
-use crate::{Dependency, SemId, Translate, Ty, TypeSystem};
+use crate::{
+    Dependency, SemId, StrictDeserialize, StrictSerialize, Translate, Ty, TypeSystem,
+    STRICT_TYPES_LIB,
+};
 
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Symbols {
     libs: SmallOrdSet<Dependency>,
@@ -47,7 +51,7 @@ impl StrictDeserialize for Symbols {}
 impl Symbols {
     pub(crate) fn with(
         libs: impl IntoIterator<Item = Dependency>,
-    ) -> Result<Self, confinement::Error> {
+    ) -> Result<Self, confined::Error> {
         Ok(Self {
             libs: SmallOrdSet::try_from_iter(libs)?,
             symbols: empty!(),
@@ -110,7 +114,7 @@ impl Display for Symbols {
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[getter(prefix = "as_")]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB)]
+#[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SymbolicSys {
     pub(super) symbols: Symbols,
@@ -187,9 +191,11 @@ impl Display for SymbolicSys {
 }
 
 #[cfg(feature = "armor")]
-impl armor::StrictArmor for SymbolicSys {
+impl crate::StrictArmor for SymbolicSys {
     type Id = TypeSysId;
     const PLATE_TITLE: &'static str = "STRICT SYMBOLIC TYPES";
 
     fn armor_id(&self) -> Self::Id { self.id() }
 }
+#[cfg(feature = "armor")]
+crate::util::strict_armor::impl_ascii_armor!(SymbolicSys);

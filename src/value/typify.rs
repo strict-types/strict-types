@@ -21,19 +21,20 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-//! Checks strict values against provied strict type specification.
+//! Checks strict values against provided strict type specification.
 
 use amplify::ascii::{AsAsciiStrError, AsciiString};
-use amplify::confinement::NonEmptyOrdSet;
+use amplify::confined::NonEmptyOrdSet;
 use amplify::Wrapper;
-use encoding::{FieldName, InvalidRString, Primitive, Sizing, VariantName};
 use indexmap::IndexMap;
 
 use super::{Blob, StrictVal};
 use crate::ast::EnumVariants;
 use crate::typesys::{SymbolicSys, TypeFqn, TypeSymbol};
 use crate::value::{EnumTag, StrictNum};
-use crate::{SemId, Ty, TypeRef, TypeSystem};
+use crate::{
+    FieldName, InvalidRString, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName,
+};
 
 #[derive(Clone, Eq, PartialEq, Hash, Debug, From, Display)]
 #[display(inner)]
@@ -449,11 +450,10 @@ impl TypeSystem {
 
 #[cfg(test)]
 mod test {
-    use amplify::confinement::U32 as MAX32;
-    use encoding::{StreamReader, StrictSerialize};
+    use amplify::confined::U32MAX as MAX32;
 
     use super::super::test_helpers::*;
-    // use super::*;
+    use crate::{StrictReader, StrictSerialize};
 
     #[test]
     fn load() {
@@ -463,7 +463,7 @@ mod test {
             ston!(name "Some name", ticker svnewtype!("TICK"), precision svenum!(twoDecimals));
 
         let data = nominal.to_strict_serialized::<{ usize::MAX }>().unwrap();
-        let mut reader = StreamReader::cursor::<MAX32>(data);
+        let mut reader = StrictReader::in_memory::<MAX32>(data);
         let loaded = sys.strict_read_type("TestLib.Nominal", &mut reader).unwrap();
         assert_eq!(loaded.val, value);
     }

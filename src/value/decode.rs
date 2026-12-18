@@ -24,19 +24,21 @@
 //! Reification module: reads & writes strict values from binary strict encodings.
 
 use amplify::ascii::AsciiString;
-use amplify::confinement::{
+use amplify::confined::{
     Confined, LargeAscii, LargeBlob, LargeString, MediumAscii, MediumBlob, MediumString,
-    SmallAscii, SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString, U16 as MAX16,
-    U32 as MAX32,
+    SmallAscii, SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString, U16MAX as MAX16,
+    U32MAX as MAX32,
 };
 use amplify::num::{u24, u40, u48, u56};
-use encoding::{DecodeError, Primitive, ReadRaw, StreamReader, StrictDecode, StrictReader};
 use indexmap::IndexMap;
 
 use crate::typesys::{SymbolicSys, TypeSymbol, UnknownType};
 use crate::typify::{TypeSpec, TypedVal};
 use crate::value::Blob;
-use crate::{SemId, StrictVal, Ty, TypeRef, TypeSystem};
+use crate::{
+    DecodeError, Primitive, ReadRaw, SemId, StrictDecode, StrictReader, StrictVal, Ty, TypeRef,
+    TypeSystem,
+};
 
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
 #[display(doc_comments)]
@@ -113,9 +115,9 @@ impl TypeSystem {
     }
 
     pub fn strict_deserialize_type(&self, sem_id: SemId, data: &[u8]) -> Result<TypedVal, Error> {
-        let mut cursor = StreamReader::cursor::<MAX32>(data);
+        let mut cursor = StrictReader::in_memory::<MAX32>(data);
         let ty = self.strict_read_type(sem_id, &mut cursor)?;
-        if cursor.unconfine().position() as usize != data.len() {
+        if !cursor.into_cursor().is_eof() {
             return Err(Error::NotEntirelyConsumed);
         }
         Ok(ty)
@@ -138,7 +140,7 @@ impl TypeSystem {
                     Primitive::BYTE => StrictVal::num(u8::strict_decode(&mut reader)?),
                     Primitive::U8 => StrictVal::num(u8::strict_decode(&mut reader)?),
                     Primitive::U16 => StrictVal::num(u16::strict_decode(&mut reader)?),
-                    Primitive::U24 => StrictVal::num(u24::strict_decode(&mut reader)?.into_u32()),
+                    Primitive::U24 => StrictVal::num(u24::strict_decode(&mut reader)?.to_u32()),
                     Primitive::U32 => StrictVal::num(u32::strict_decode(&mut reader)?),
                     Primitive::U40 => StrictVal::num(u40::strict_decode(&mut reader)?),
                     Primitive::U48 => StrictVal::num(u48::strict_decode(&mut reader)?),
@@ -173,7 +175,7 @@ impl TypeSystem {
                     StrictVal::String(TinyAscii::strict_decode(&mut reader)?.to_string())
                 } else if sizing.max <= u16::MAX as u64 {
                     StrictVal::String(SmallAscii::strict_decode(&mut reader)?.to_string())
-                } else if sizing.max <= u24::MAX.into_u64() {
+                } else if sizing.max <= u24::MAX.to_u32() as u64 {
                     StrictVal::String(MediumAscii::strict_decode(&mut reader)?.to_string())
                 } else if sizing.max <= u32::MAX as u64 {
                     StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
@@ -193,7 +195,7 @@ impl TypeSystem {
                     StrictVal::String(TinyAscii::strict_decode(&mut reader)?.to_string())
                 } else if sizing.max <= u16::MAX as u64 {
                     StrictVal::String(SmallAscii::strict_decode(&mut reader)?.to_string())
-                } else if sizing.max <= u24::MAX.into_u64() {
+                } else if sizing.max <= u24::MAX.to_u32() as u64 {
                     StrictVal::String(MediumAscii::strict_decode(&mut reader)?.to_string())
                 } else if sizing.max <= u32::MAX as u64 {
                     StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
@@ -266,7 +268,7 @@ impl TypeSystem {
                 let string = SmallBlob::strict_decode(&mut reader)?;
                 StrictVal::Bytes(Blob(string.release()))
             }
-            Ty::List(ty, sizing) if ty.is_byte() && sizing.max <= u24::MAX.into_u64() => {
+            Ty::List(ty, sizing) if ty.is_byte() && sizing.max <= u24::MAX.to_u32() as u64 => {
                 let string = MediumBlob::strict_decode(&mut reader)?;
                 StrictVal::Bytes(Blob(string.release()))
             }
@@ -284,7 +286,9 @@ impl TypeSystem {
                 let string = SmallString::strict_decode(&mut reader)?;
                 StrictVal::String(string.release())
             }
-            Ty::List(ty, sizing) if ty.is_unicode_char() && sizing.max <= u24::MAX.into_u64() => {
+            Ty::List(ty, sizing)
+                if ty.is_unicode_char() && sizing.max <= u24::MAX.to_u32() as u64 =>
+            {
                 let string = MediumString::strict_decode(&mut reader)?;
                 StrictVal::String(string.release())
             }
@@ -306,10 +310,10 @@ impl TypeSystem {
                 let list = self.strict_read_list(len as usize, *ty, d)?;
                 StrictVal::List(list)
             }
-            Ty::List(ty, sizing) if sizing.max <= u24::MAX.into_u64() => {
+            Ty::List(ty, sizing) if sizing.max <= u24::MAX.to_u32() as u64 => {
                 let len = u24::strict_decode(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_list(len.into_usize(), *ty, d)?;
+                let list = self.strict_read_list(len.to_u32() as usize, *ty, d)?;
                 StrictVal::List(list)
             }
             Ty::List(ty, sizing) if sizing.max <= u32::MAX as u64 => {
@@ -337,10 +341,10 @@ impl TypeSystem {
                 let list = self.strict_read_list(len as usize, *ty, d)?;
                 StrictVal::Set(list)
             }
-            Ty::Set(ty, sizing) if sizing.max <= u24::MAX.into_u64() => {
+            Ty::Set(ty, sizing) if sizing.max <= u24::MAX.to_u32() as u64 => {
                 let len = u24::strict_decode(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_list(len.into_usize(), *ty, d)?;
+                let list = self.strict_read_list(len.to_u32() as usize, *ty, d)?;
                 StrictVal::Set(list)
             }
             Ty::Set(ty, sizing) if sizing.max <= u32::MAX as u64 => {
@@ -367,10 +371,10 @@ impl TypeSystem {
                 let list = self.strict_read_map(len as usize, *key_id, *id, d)?;
                 StrictVal::Map(list)
             }
-            Ty::Map(key_id, id, sizing) if sizing.max <= u24::MAX.into_u64() => {
+            Ty::Map(key_id, id, sizing) if sizing.max <= u24::MAX.to_u32() as u64 => {
                 let len = u24::strict_decode(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_map(len.into_usize(), *key_id, *id, d)?;
+                let list = self.strict_read_map(len.to_u32() as usize, *key_id, *id, d)?;
                 StrictVal::Map(list)
             }
             Ty::Map(key_id, id, sizing) if sizing.max <= u32::MAX as u64 => {

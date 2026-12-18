@@ -15,6 +15,10 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+defaults:
+  run:
+    working-directory: strict-types
+
 jobs:
   testing:
     runs-on: ${{ matrix.os }}
@@ -24,6 +28,18 @@ jobs:
         os: [ ubuntu-latest, macos-13, macos-latest, windows-latest ]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@stable
       - name: Test ${{matrix.os}}
         run: cargo test --workspace --all-features --no-fail-fast
@@ -31,6 +47,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: strict-types
+      - uses: actions/checkout@v4
+        with:
+          repository: strict-types/strict-encoding
+          ref: amplify5
+          path: strict-encoding
+      - uses: actions/checkout@v4
+        with:
+          repository: rust-amplify/confined
+          ref: master
+          path: confined
       - uses: dtolnay/rust-toolchain@nightly
       - uses: jetli/wasm-pack-action@v0.4.0
       - name: Add wasm32 target

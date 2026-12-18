@@ -22,10 +22,10 @@
 // the License.
 
 #[macro_use]
-extern crate strict_encoding;
+extern crate strict_types;
 
-use amplify::confinement::SmallVec;
-use strict_types::LibBuilder;
+use amplify::confined::SmallVec;
+use strict_types::{LibBuilder, StrictDecode, StrictEncode};
 
 #[test]
 fn reflect() {
