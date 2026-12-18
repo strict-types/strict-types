@@ -56,8 +56,9 @@ separated:
   System AST metadata (`Ident`, `TypeName`, `FieldName`, `VariantName`, `LibName`, `Primitive`,
   `Sizing`, `Variant`), `Std` and `StrictTypes` STL schema building (`LibBuilder`, `TypeLib`,
   `SymbolicLib`, `TypeSystem`, `SymbolicSys`), semantic type commitments (`SemId`), `StrictVal`
-  value reflection, and `serde` integration, while re-exporting `strict_encoding` binary
-  serialization traits.
+  value reflection, `ConfinedAscii` / `AsciiCharset` standard-library integration, and `serde`
+  integration, while re-exporting `strict_encoding` binary serialization traits. Requires Rust
+  1.100.0 (MSRV, Rust 2024 edition).
 - **[`strict_encoding`](https://github.com/strict-types/strict-encoding)**: pure `no_std`-compatible
   (requiring `alloc`), `unsafe`-forbidden deterministic and confined binary serialization
   (`StrictEncode`, `StrictDecode`, `StrictSerialize`, `StrictDeserialize`, `StrictWriter`,
@@ -83,10 +84,10 @@ The library reflects on itself and the standard type set, producing replicas of 
 in the strict type system:
 
 - **`Std`** library id:
-  `stl:gonrTQ8L-cFSvdEs-F6MHXnS-MDplxjy-8_lZ5j5-_lY8MWo#delete-roman-hair`
+  `stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#giraffe-robert-snake`
   ([`stl/Std@0.1.0.sty`](stl/Std@0.1.0.sty))
 - **`StrictTypes`** library id:
-  `stl:6Z6S5ztA-l3_RfoW-uOIW~K0-04t7R_3-KIiByhE-1W4rPFA#henry-heart-survive`
+  `stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#caviar-fortune-wedding`
   ([`stl/StrictTypes@0.1.0.sty`](stl/StrictTypes@0.1.0.sty))
 
 ## Contributing

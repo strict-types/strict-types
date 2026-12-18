@@ -23,11 +23,10 @@
 
 //! Reification module: reads & writes strict values from binary strict encodings.
 
-use amplify::ascii::AsciiString;
 use amplify::confined::{
-    Confined, LargeAscii, LargeBlob, LargeString, MediumAscii, MediumBlob, MediumString,
-    SmallAscii, SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString, U16MAX as MAX16,
-    U32MAX as MAX32,
+    ConfinedAscii, ConfinedBlob, ConfinedString, LargeAscii, LargeBlob, LargeString, MediumAscii,
+    MediumBlob, MediumString, SmallAscii, SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString,
+    U16MAX as MAX16, U32MAX as MAX32,
 };
 use amplify::num::{u24, u40, u48, u56};
 use indexmap::IndexMap;
@@ -161,7 +160,27 @@ impl TypeSystem {
                 }
             }
             Ty::UnicodeChar => {
-                todo!()
+                let d = reader.unbox();
+                let b0 = d.read_raw_array::<1>().map_err(DecodeError::from)?[0];
+                let width = match b0 {
+                    0x00..=0x7F => 1,
+                    0xC2..=0xDF => 2,
+                    0xE0..=0xEF => 3,
+                    0xF0..=0xF4 => 4,
+                    _ => {
+                        return Err(DecodeError::DataIntegrityError(format!(
+                            "invalid UTF-8 leading byte {b0:#04x} for UnicodeChar"
+                        ))
+                        .into());
+                    }
+                };
+                let mut bytes = Vec::with_capacity(width);
+                bytes.push(b0);
+                if width > 1 {
+                    let rest = d.read_raw::<4>(width - 1).map_err(DecodeError::from)?;
+                    bytes.extend_from_slice(&rest);
+                }
+                StrictVal::String(String::from_utf8(bytes).map_err(DecodeError::from)?)
             }
 
             // ASCII strings:
@@ -172,16 +191,24 @@ impl TypeSystem {
                     .is_char_enum() =>
             {
                 if sizing.max <= u8::MAX as u64 {
-                    StrictVal::String(TinyAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        TinyAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u16::MAX as u64 {
-                    StrictVal::String(SmallAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        SmallAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u24::MAX.to_u32() as u64 {
-                    StrictVal::String(MediumAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        MediumAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u32::MAX as u64 {
-                    StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        LargeAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else {
                     StrictVal::String(
-                        Confined::<AsciiString, 0, { u64::MAX as usize }>::strict_decode(
+                        ConfinedAscii::<0, { amplify::confined::U64MAX }, crate::AsciiChar>::strict_decode(
                             &mut reader,
                         )?
                         .to_string(),
@@ -192,16 +219,24 @@ impl TypeSystem {
             Ty::Tuple(fields) if self.is_rstring(fields)? => {
                 let (_, sizing) = self.rstring_sizing(fields)?.expect("checked in match");
                 if sizing.max <= u8::MAX as u64 {
-                    StrictVal::String(TinyAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        TinyAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u16::MAX as u64 {
-                    StrictVal::String(SmallAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        SmallAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u24::MAX.to_u32() as u64 {
-                    StrictVal::String(MediumAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        MediumAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else if sizing.max <= u32::MAX as u64 {
-                    StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
+                    StrictVal::String(
+                        LargeAscii::<crate::AsciiChar>::strict_decode(&mut reader)?.to_string(),
+                    )
                 } else {
                     StrictVal::String(
-                        Confined::<AsciiString, 0, { u64::MAX as usize }>::strict_decode(
+                        ConfinedAscii::<0, { amplify::confined::U64MAX }, crate::AsciiChar>::strict_decode(
                             &mut reader,
                         )?
                         .to_string(),
@@ -276,6 +311,11 @@ impl TypeSystem {
                 let string = LargeBlob::strict_decode(&mut reader)?;
                 StrictVal::Bytes(Blob(string.release()))
             }
+            Ty::List(ty, _) if ty.is_byte() => {
+                let string =
+                    ConfinedBlob::<0, { amplify::confined::U64MAX }>::strict_decode(&mut reader)?;
+                StrictVal::Bytes(Blob(string.release()))
+            }
 
             // Unicode strings:
             Ty::List(ty, sizing) if ty.is_unicode_char() && sizing.max <= u8::MAX as u64 => {
@@ -294,6 +334,11 @@ impl TypeSystem {
             }
             Ty::List(ty, sizing) if ty.is_unicode_char() && sizing.max <= u32::MAX as u64 => {
                 let string = LargeString::strict_decode(&mut reader)?;
+                StrictVal::String(string.release())
+            }
+            Ty::List(ty, _) if ty.is_unicode_char() => {
+                let string =
+                    ConfinedString::<0, { amplify::confined::U64MAX }>::strict_decode(&mut reader)?;
                 StrictVal::String(string.release())
             }
 
@@ -406,12 +451,57 @@ mod test {
     #[test]
     fn typify() {
         let sys = test_system();
-        //let nominal = Nominal::with("TICK", "Some name", 2);
         let value = ston!(name "Some name", ticker "TICK", precision svenum!(2));
         let checked = sys.typify(value, "TestLib.Nominal").unwrap();
         assert_eq!(
             format!("{}", checked.val),
             r#"name "Some name", ticker "TICK", precision twoDecimals"#
         );
+    }
+
+    #[test]
+    fn unicode_char_and_unrestricted_ascii_decode() {
+        use amplify::confined::{TinyAscii, TinyString};
+
+        use crate::stl::std_stl;
+        use crate::typesys::SystemBuilder;
+        use crate::{LibBuilder, SemId, StrictReader, StrictSerialize, StrictVal, Ty, TypeLib};
+
+        // Unrestricted TinyAscii (`Std.Ascii`) + TinyString (`Ty::UnicodeChar`) roundtrip
+        #[derive(Clone, Eq, PartialEq, Debug, Default)]
+        #[derive(StrictType, StrictEncode, StrictDecode)]
+        #[strict_type(lib = "TestAsciiVal", crate)]
+        struct AsciiMsg {
+            text: TinyAscii,
+            note: TinyString,
+        }
+        impl StrictSerialize for AsciiMsg {}
+
+        let std = std_stl();
+        let lib: TypeLib = LibBuilder::with("TestAsciiVal", [std.to_dependency_types()])
+            .transpile::<AsciiMsg>()
+            .compile()
+            .unwrap();
+        let sys =
+            SystemBuilder::new().import(lib).unwrap().import(std).unwrap().finalize().unwrap();
+        let msg = AsciiMsg {
+            text: TinyAscii::try_from_str("hello\tascii").unwrap(),
+            note: TinyString::try_from(s!("ok")).unwrap(),
+        };
+        let raw = msg.to_strict_serialized::<64>().unwrap();
+        let decoded = sys.strict_deserialize_type("TestAsciiVal.AsciiMsg", &raw).unwrap();
+        assert_eq!(decoded.val, ston!(text "hello\tascii", note "ok"));
+
+        // Direct Ty::UnicodeChar 1..=4 byte scalar decoding & invalid UTF-8 rejection
+        let ts = sys.into_type_system();
+        let u_id = Ty::<SemId>::UNICODE.sem_id_unnamed();
+        for ch in ['A', 'ñ', '€', '🦀'] {
+            let mut buf = [0u8; 4];
+            let encoded = ch.encode_utf8(&mut buf);
+            let got = ts.strict_deserialize_type(u_id, encoded.as_bytes()).unwrap();
+            assert_eq!(got.val, StrictVal::String(ch.to_string()));
+        }
+        let mut bad = StrictReader::in_memory::<8>([0xFFu8]);
+        assert!(ts.strict_read_type(u_id, &mut bad).is_err());
     }
 }

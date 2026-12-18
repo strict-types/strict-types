@@ -22,11 +22,12 @@
 // the License.
 
 use core::cmp::Ordering;
+use core::fmt::{self, Display, Formatter};
+use core::str::FromStr;
 use std::env;
-use std::fmt::{self, Display, Formatter};
-use std::str::FromStr;
 
 use amplify::confined::TinyVec;
+use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 
 use crate::typelib::TypeLibId;
 use crate::{Ident, SemId, VariantName, STRICT_TYPES_LIB};
@@ -105,7 +106,6 @@ impl_strict_struct!(Variant, STRICT_TYPES_LIB; name, tag);
 // human-readable serializers
 mod _serde {
     use alloc::format;
-    use alloc::string::String;
     use core::str::FromStr;
 
     use serde::ser::SerializeStruct;
@@ -117,7 +117,7 @@ mod _serde {
         fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
         where S: Serializer {
             if serializer.is_human_readable() {
-                serializer.serialize_str(&format!("{}:{}", self.name, self.tag))
+                serializer.collect_str(&format_args!("{}:{}", self.name, self.tag))
             } else {
                 let mut s = serializer.serialize_struct("Variant", 2)?;
                 s.serialize_field("name", &self.name)?;
@@ -131,28 +131,26 @@ mod _serde {
         fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
         where D: Deserializer<'de> {
             if deserializer.is_human_readable() {
-                let s = String::deserialize(deserializer)?;
+                let s = amplify::serde::DeserBorrowStr::deserialize(deserializer)?;
                 let mut split = s.split(':');
                 let (name, tag) = (split.next(), split.next());
                 if split.next().is_some() {
                     return Err(serde::de::Error::custom(format!(
-                        "Invalid variant format: '{}'. Expected 'name:tag'",
-                        s
+                        "Invalid variant format: '{s}'. Expected 'name:tag'"
                     )));
                 }
                 match (name, tag) {
                     (Some(name), Some(tag)) => {
                         let name = VariantName::from_str(name).map_err(|e| {
-                            serde::de::Error::custom(format!("Invalid variant name: {}", e))
+                            serde::de::Error::custom(format!("Invalid variant name: {e}"))
                         })?;
                         let tag = tag.parse::<u8>().map_err(|e| {
-                            serde::de::Error::custom(format!("Invalid variant tag: {}", e))
+                            serde::de::Error::custom(format!("Invalid variant tag: {e}"))
                         })?;
                         Ok(Variant { name, tag })
                     }
                     _ => Err(serde::de::Error::custom(format!(
-                        "Invalid variant format: '{}'. Expected 'name:tag'",
-                        s
+                        "Invalid variant format: '{s}'. Expected 'name:tag'"
                     ))),
                 }
             } else {
@@ -236,6 +234,8 @@ impl FromStr for StlFormat {
         }
     }
 }
+impl_try_from_stringly_standard!(StlFormat);
+impl_into_stringly_standard!(StlFormat);
 
 pub fn parse_args() -> (StlFormat, Option<String>) {
     let args: Vec<String> = env::args().collect();
@@ -287,8 +287,8 @@ impl SemVer {
             major,
             minor,
             patch,
-            pre: Default::default(),
-            build: Default::default(),
+            pre: empty!(),
+            build: empty!(),
         }
     }
 }

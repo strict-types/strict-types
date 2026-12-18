@@ -99,7 +99,7 @@ impl BuilderParent for LibBuilder {
                 (self, r)
             }
             lib if lib == self.lib_name.as_str() => match name {
-                Some(ref n) if self.types.contains_key(n) => (self, TranspileRef::Named(n.clone())),
+                Some(n) if self.types.contains_key(&n) => (self, TranspileRef::Named(n)),
                 Some(n) => {
                     self.last_compiled = None;
                     self = val.strict_build(self).expect("in-memory encoding");
@@ -241,11 +241,11 @@ impl<P: BuilderParent> StructBuilder<P> {
     ) -> Result<Self, IoError> {
         let (writer, ty) = self.writer.map_parent(|parent| parent.compile_type(value));
         self.writer = writer;
-        match fname {
+        match &fname {
             None => {
                 self.writer = WriteTuple::write_field(self.writer, value)?;
             }
-            Some(ref name) => {
+            Some(name) => {
                 if self.fields.iter().any(|(n, _)| n.as_ref() == Some(name)) {
                     panic!("repeated field name '{name}' in struct '{}'", self.name());
                 }
@@ -490,21 +490,24 @@ impl TypedWrite for LibBuilder {
         self.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 
-    fn register_rstring(
+    fn register_ascii(
         self,
-        c: &impl StrictType,
-        c1: &impl StrictType,
+        first: &impl StrictType,
+        rest: &impl StrictType,
         mut sizing: Sizing,
     ) -> Self {
-        let (me, c1_ref) = self.compile_type(c1);
-        let (me, c_ref) = me.compile_type(c);
-        let ty = if sizing.min == 0 {
-            assert_eq!(c_ref, c1_ref);
-            Ty::List(c_ref, sizing)
+        let (me, first_ref) = self.compile_type(first);
+        let (me, rest_ref) = me.compile_type(rest);
+        let ty = if first_ref == rest_ref {
+            Ty::List(first_ref, sizing)
         } else {
+            assert!(
+                sizing.min > 0 && sizing.max > 0,
+                "ASCII string with distinct first-character charset must have minimum length >= 1"
+            );
             sizing.min -= 1;
             sizing.max -= 1;
-            Ty::Tuple(fields!(c1_ref, Ty::List(c_ref, sizing).into()))
+            Ty::Tuple(fields!(first_ref, Ty::List(rest_ref, sizing).into()))
         };
         me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }

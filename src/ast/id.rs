@@ -21,10 +21,11 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{self, Display, Formatter};
-use std::hash::Hash;
-use std::str::FromStr;
+use core::fmt::{self, Display, Formatter};
+use core::hash::Hash;
+use core::str::FromStr;
 
+use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use amplify::{Bytes32, Wrapper};
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
 use sha2::Digest;
@@ -70,6 +71,8 @@ impl FromStr for SemId {
 impl Display for SemId {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result { self.fmt_baid64(f) }
 }
+impl_try_from_stringly_standard!(SemId);
+impl_into_stringly_standard!(SemId);
 
 pub const SEM_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:typ:v01";
 
@@ -254,9 +257,10 @@ impl SemCommit for Variant {
 
 impl SemCommit for Sizing {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
-        let mut data = self.min.to_le_bytes().to_vec();
-        data.extend(self.max.to_le_bytes());
-        hasher.commit_consume(&data);
+        let mut data = [0u8; 16];
+        data[..8].copy_from_slice(&self.min.to_le_bytes());
+        data[8..].copy_from_slice(&self.max.to_le_bytes());
+        hasher.commit_consume(data);
     }
 }
 

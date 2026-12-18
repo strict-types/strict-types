@@ -26,7 +26,7 @@ extern crate amplify;
 #[macro_use]
 extern crate strict_types;
 
-use strict_types::stl::{std_stl, strict_types_stl, AlphaLodash, Bool};
+use strict_types::stl::{std_stl, strict_types_stl, AlphaUnderscore, Bool};
 use strict_types::{
     CompileError, DecodeError, Ident, IoError, LibBuilder, ReadRaw, StrictDecode, StrictEncode,
     StrictType, SystemBuilder, TranspileError, TypeLib, TypedWrite, WriteRaw, LIB_NAME_STD,
@@ -148,7 +148,7 @@ fn dependency_misses_type() {
 
 #[test]
 #[should_panic(
-    expected = r#"DependencyMissesType(LibName("Std"), SemId(Array<32>(831bcb0c328608f3f9cd16633c16a8e6a52ac31c79a61042be9d864bc9f4a0f7)), TypeName("AlphaLodash"))"#
+    expected = r#"DependencyMissesType(LibName("Std"), SemId(Array<32>(2f6f3c6afd08302dac10fd7f2944a291af199006da6f39c88182851ca2c01fb8)), TypeName("AlphaUnderscore"))"#
 )]
 fn type_lib_missing_type() {
     // construct the original SymbolicSys
@@ -184,18 +184,18 @@ fn type_lib_missing_type() {
     }
     let sys_mod = builder_mod.finalize().unwrap();
 
-    // get the sem ID for AlphaLodash from the modified SymbolicSys
-    let alphalodash_semid_orig = sys_orig.resolve("Std.AlphaLodash").unwrap();
+    // get the sem ID for AlphaUnderscore from the modified SymbolicSys
+    let alphaunderscore_semid_orig = sys_orig.resolve("Std.AlphaUnderscore").unwrap();
 
-    // getting the AlphaLodash type from the original TypeSystem succeeds, as expected
-    sys_orig.clone().into_type_system().find(*alphalodash_semid_orig).unwrap();
-    // getting the AlphaLodash type from the modified TypeSystem fails
-    sys_mod.clone().into_type_system().find(*alphalodash_semid_orig).unwrap();
+    // getting the AlphaUnderscore type from the original TypeSystem succeeds, as expected
+    sys_orig.clone().into_type_system().find(*alphaunderscore_semid_orig).unwrap();
+    // getting the AlphaUnderscore type from the modified TypeSystem fails
+    sys_mod.clone().into_type_system().find(*alphaunderscore_semid_orig).unwrap();
 }
 
 #[test]
 #[should_panic(
-    expected = r#"DependencyMissesType(LibName("Std"), SemId(Array<32>(95c3bdc94d0260f9716a113cf6492d5d4e23988e33043005ca36da6d6eee67b4)), TypeName("AlphaNumLodash"))"#
+    expected = r#"DependencyMissesType(LibName("Std"), SemId(Array<32>(c89d77def1fe4ffe366c3db514ea6430e18947404c27f3a5688920f4dfc25a2a)), TypeName("AlphaNumUnderscore"))"#
 )]
 fn type_lib_semid_inconsistency() {
     // construct the original SymbolicSys
@@ -206,22 +206,22 @@ fn type_lib_semid_inconsistency() {
     }
     let sys_orig = builder_orig.finalize().unwrap();
 
-    // define a modified AlphaNumLodash
+    // define a modified AlphaNumUnderscore
     #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
     #[strict_type(lib = LIB_NAME_STD, tags = repr, into_u8, try_from_u8)]
     #[display(inner)]
     #[repr(u8)]
-    pub enum AlphaNumLodash {
+    pub enum AlphaNumUnderscore {
         #[strict_type(dumb)]
         #[display("0")]
         Zero = b'0',
     }
 
-    // construct a copy of std_stl that uses the modified AlphaNumLodash
+    // construct a copy of std_stl that uses the modified AlphaNumUnderscore
     let std_stl_mod = LibBuilder::with(libname!(LIB_NAME_STD), None)
-        .transpile::<AlphaLodash>()
-        .transpile::<AlphaNumLodash>()
+        .transpile::<AlphaUnderscore>()
+        .transpile::<AlphaNumUnderscore>()
         .compile_symbols()
         .unwrap()
         .compile()
@@ -246,23 +246,23 @@ fn type_lib_semid_inconsistency() {
 
     // get the sem IDs for Ident and related types from the original SymbolicSys
     let ident_semid_orig = sys_orig.resolve("StrictTypes.Ident").unwrap();
-    let alphalodash_semid_orig = sys_orig.resolve("Std.AlphaLodash").unwrap();
-    let alphanumlodash_semid_orig = sys_orig.resolve("Std.AlphaNumLodash").unwrap();
+    let alphaunderscore_semid_orig = sys_orig.resolve("Std.AlphaUnderscore").unwrap();
+    let alphanumunderscore_semid_orig = sys_orig.resolve("Std.AlphaNumUnderscore").unwrap();
 
     // get the sem IDs for Ident and related types from the modified SymbolicSys
     let ident_semid_mod = sys_mod.resolve("StrictTypes.Ident").unwrap();
-    let alphalodash_semid_mod = sys_mod.resolve("Std.AlphaLodash").unwrap();
-    let alphanumlodash_semid_mod = sys_mod.resolve("Std.AlphaNumLodash").unwrap();
+    let alphaunderscore_semid_mod = sys_mod.resolve("Std.AlphaUnderscore").unwrap();
+    let alphanumunderscore_semid_mod = sys_mod.resolve("Std.AlphaNumUnderscore").unwrap();
 
     // check that Ident and related types are available in the modified TypeSystem
     sys_mod.clone().into_type_system().find(*ident_semid_mod).unwrap();
-    sys_mod.clone().into_type_system().find(*alphalodash_semid_mod).unwrap();
-    sys_mod.clone().into_type_system().find(*alphanumlodash_semid_mod).unwrap();
+    sys_mod.clone().into_type_system().find(*alphaunderscore_semid_mod).unwrap();
+    sys_mod.clone().into_type_system().find(*alphanumunderscore_semid_mod).unwrap();
 
-    // AlphaLodash sem IDs from the 2 SymbolicSys match, as expected
-    assert_eq!(alphalodash_semid_orig, alphalodash_semid_mod);
-    // AlphaNumLodash sem IDs from the 2 SymbolicSys differ, as expected
-    assert_ne!(alphanumlodash_semid_orig, alphanumlodash_semid_mod);
+    // AlphaUnderscore sem IDs from the 2 SymbolicSys match, as expected
+    assert_eq!(alphaunderscore_semid_orig, alphaunderscore_semid_mod);
+    // AlphaNumUnderscore sem IDs from the 2 SymbolicSys differ, as expected
+    assert_ne!(alphanumunderscore_semid_orig, alphanumunderscore_semid_mod);
     // Ident sem IDs from the 2 SymbolicSys unexpectedly match
     assert_ne!(ident_semid_orig, ident_semid_mod); // fails
 }

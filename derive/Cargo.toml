@@ -12,6 +12,18 @@ license = { workspace = true }
 rust-version = { workspace = true }
 readme = "README.md"
 
+[lints.rust]
+unsafe_code = "forbid"
+non_ascii_idents = "deny"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+mem_forget = "warn"
+undocumented_unsafe_blocks = "warn"
+
 [lib]
 proc-macro = true
 

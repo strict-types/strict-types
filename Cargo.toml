@@ -8,16 +8,13 @@ version = "3.0.0-beta.1"
 authors = ["Dr. Maxim Orlovsky <orlovsky@ubideco.org>"]
 homepage = "https://strict-types.org"
 repository = "https://github.com/strict-types/strict-types"
-edition = "2021"
+edition = "2024"
 rust-version = "1.100.0"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-amplify = { version = "5.0.0-beta.4", default-features = false }
+amplify = { version = "5.0.0-beta.5", default-features = false }
 strict_encoding = { version = "3.0.0-beta.1", path = "../strict-encoding/rust", default-features = false }
-
-[patch.crates-io]
-confined = { path = "../confined" }
 
 [package]
 name = "strict_types"
@@ -33,6 +30,18 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 readme = "README.md"
 exclude = [".github", "derive"]
+
+[lints.rust]
+unsafe_code = "forbid"
+non_ascii_idents = "deny"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+mem_forget = "warn"
+undocumented_unsafe_blocks = "warn"
 
 [[bin]]
 name = "std-stl"

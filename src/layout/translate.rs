@@ -51,13 +51,13 @@ impl TypeInfo {
                     name.into_ident()
                 }
             }
-            Some(ItemCase::NamedField(_, ref fname)) => {
+            Some(ItemCase::NamedField(_, fname)) => {
                 if name.as_str() != "_" {
                     attributes.push(Attr::TypeName(name.into_ident()));
                 }
                 fname.to_ident()
             }
-            Some(ItemCase::UnionVariant(_, ref vname)) => {
+            Some(ItemCase::UnionVariant(_, vname)) => {
                 if name.as_str() != "_" {
                     attributes.push(Attr::TypeName(name.into_ident()));
                 }
@@ -139,7 +139,7 @@ impl TypeInfo {
                 attributes.push(Attr::EnumVariant(var.tag, var.name.to_ident()))
             }
         }
-        if let Some(ItemCase::UnionVariant(ref pos, _)) = item {
+        if let Some(ItemCase::UnionVariant(pos, _)) = item {
             attributes.push(Attr::Tag(*pos));
         }
 

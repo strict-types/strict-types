@@ -25,7 +25,8 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use syn::{Error, Path, Result};
 
 use crate::params::{
-    DataInner, NamedFieldInfo, ParsedFields, ResolvedEnum, StrictDerive, UnnamedFieldInfo,
+    BoundMode, DataInner, NamedFieldInfo, ParsedFields, ResolvedEnum, StrictDerive,
+    UnnamedFieldInfo,
 };
 
 fn derive_struct_fields(
@@ -77,16 +78,17 @@ impl StrictDerive {
         self.reject_unsupported("StrictDecode")?;
 
         let crate_name = &self.conf.strict_crate;
+        let type_name = &self.conf.type_name;
 
         let body = match &self.inner {
             DataInner::Struct(ParsedFields::Unit) => {
                 return Err(Error::new(
                     Span::call_site(),
-                    "StrictDecode must not be derived on a unit types. Use just a unit type \
-                     instead when encoding parent structure.",
+                    "StrictDecode must not be derived on unit types. Use just a unit type instead \
+                     when encoding parent structure.",
                 ));
             }
-            DataInner::Struct(ref parsed @ ParsedFields::Named(ref fields)) => {
+            DataInner::Struct(parsed @ ParsedFields::Named(fields)) => {
                 parsed.validate_field_count(self.conf.span, "struct")?;
                 let inner = derive_struct_fields(fields, quote! { Self }, crate_name);
                 quote! {
@@ -97,7 +99,7 @@ impl StrictDerive {
                     }
                 }
             }
-            DataInner::Struct(ref parsed @ ParsedFields::Unnamed(ref fields)) => {
+            DataInner::Struct(parsed @ ParsedFields::Unnamed(fields)) => {
                 parsed.validate_field_count(self.conf.span, "tuple struct")?;
                 let inner = derive_tuple_fields(fields, quote! { Self }, crate_name);
                 quote! {
@@ -127,7 +129,7 @@ impl StrictDerive {
                             match tag {
                                 #( x if x == (Self::#var_name as u8) => ::core::result::Result::Ok(Self::#var_name), )*
                                 wrong => ::core::result::Result::Err(#crate_name::DecodeError::EnumTagNotKnown(
-                                    ::core::convert::From::from(::core::any::type_name::<Self>()),
+                                    ::core::convert::From::from(#type_name),
                                     wrong,
                                 )),
                             }
@@ -195,7 +197,7 @@ impl StrictDerive {
                                 #( #arms )*
                                 #[allow(unreachable_patterns)]
                                 wrong => ::core::result::Result::Err(#crate_name::DecodeError::UnionTagNotKnown(
-                                    ::core::convert::From::from(::core::any::type_name::<Self>()),
+                                    ::core::convert::From::from(#type_name),
                                     wrong,
                                 )),
                             }
@@ -206,6 +208,6 @@ impl StrictDerive {
             DataInner::Union | DataInner::Uninhabited => unreachable!(),
         };
 
-        Ok(self.impl_trait(quote!(StrictDecode), body))
+        Ok(self.impl_trait(quote!(StrictDecode), BoundMode::Decode, body))
     }
 }

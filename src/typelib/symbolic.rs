@@ -31,8 +31,9 @@ use super::{LibBuilder, SymbolContext};
 use crate::ast::{PrimitiveRef, SemCommit, SEM_ID_TAG};
 use crate::typelib::{CompileError, ExternRef, NestedContext, SymbolError, TypeIndex, TypeMap};
 use crate::{
-    Dependency, LibName, LibRef, SemId, StrictDumb, Translate, Ty, TypeLib, TypeLibId, TypeName,
-    TypeRef, LIB_EMBEDDED, STRICT_TYPES_LIB,
+    DecodeError, Dependency, IoError, LibName, LibRef, ReadRaw, SemId, StrictDecode, StrictDumb,
+    StrictEncode, Translate, Ty, TypeLib, TypeLibId, TypeName, TypeRef, WriteRaw, LIB_EMBEDDED,
+    STRICT_TYPES_LIB,
 };
 
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
@@ -108,7 +109,7 @@ impl From<SymbolRef> for ExternRef {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug, From)]
-#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+#[derive(StrictDumb, StrictType)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { Self::Named(strict_dumb!()) }, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum TranspileRef {
@@ -117,6 +118,110 @@ pub enum TranspileRef {
     #[from]
     Named(TypeName),
     Extern(SymbolRef),
+}
+
+trait DynWriteRaw {
+    fn write_erased(&mut self, bytes: &[u8], max_len: usize) -> Result<(), IoError>;
+}
+
+struct WriteRawAdapter<W>(W);
+
+impl<W: WriteRaw> DynWriteRaw for WriteRawAdapter<W> {
+    fn write_erased(&mut self, bytes: &[u8], max_len: usize) -> Result<(), IoError> {
+        if bytes.len() > max_len {
+            return Err(amplify::io::ConfinedIoError::Oversize {
+                count: bytes.len(),
+                max: max_len,
+            }
+            .into());
+        }
+        self.0.write_raw::<{ amplify::confined::U64MAX }>(bytes)
+    }
+}
+
+impl WriteRaw for &mut dyn DynWriteRaw {
+    fn write_raw<const MAX_LEN: usize>(&mut self, bytes: impl AsRef<[u8]>) -> Result<(), IoError> {
+        (*self).write_erased(bytes.as_ref(), MAX_LEN)
+    }
+}
+
+fn encode_embedded_ty(
+    ty: &Ty<TranspileRef>,
+    mut writer: &mut dyn DynWriteRaw,
+) -> Result<(), IoError> {
+    let _ = ty.strict_encode(&mut writer)?;
+    Ok(())
+}
+
+trait DynReadRaw {
+    fn read_erased(&mut self, len: usize, max_len: usize) -> Result<Vec<u8>, IoError>;
+}
+
+struct ReadRawAdapter<'a, R: ?Sized>(&'a mut R);
+
+impl<R: ReadRaw + ?Sized> DynReadRaw for ReadRawAdapter<'_, R> {
+    fn read_erased(&mut self, len: usize, max_len: usize) -> Result<Vec<u8>, IoError> {
+        if len > max_len {
+            return Err(amplify::io::ConfinedIoError::Oversize {
+                count: len,
+                max: max_len,
+            }
+            .into());
+        }
+        self.0.read_raw::<{ amplify::confined::U64MAX }>(len)
+    }
+}
+
+impl ReadRaw for &mut dyn DynReadRaw {
+    fn read_raw<const MAX_LEN: usize>(&mut self, len: usize) -> Result<Vec<u8>, IoError> {
+        (*self).read_erased(len, MAX_LEN)
+    }
+
+    fn read_raw_array<const LEN: usize>(&mut self) -> Result<[u8; LEN], IoError> {
+        let vec = (*self).read_erased(LEN, LEN)?;
+        <[u8; LEN]>::try_from(vec)
+            .map_err(|_| IoError::from_kind(amplify::io::ErrorKind::UnexpectedEof))
+    }
+}
+
+fn decode_embedded_ty(mut reader: &mut dyn DynReadRaw) -> Result<Ty<TranspileRef>, DecodeError> {
+    Ty::<TranspileRef>::strict_decode(&mut reader)
+}
+
+impl StrictEncode for TranspileRef {
+    fn strict_encode<W: WriteRaw>(&self, writer: W) -> Result<W, IoError> {
+        match self {
+            Self::Embedded(ty) => {
+                let writer = 0u8.strict_encode(writer)?;
+                let mut adapter = WriteRawAdapter(writer);
+                encode_embedded_ty(ty, &mut adapter)?;
+                Ok(adapter.0)
+            }
+            Self::Named(name) => {
+                let writer = 1u8.strict_encode(writer)?;
+                name.strict_encode(writer)
+            }
+            Self::Extern(ext) => {
+                let writer = 2u8.strict_encode(writer)?;
+                ext.strict_encode(writer)
+            }
+        }
+    }
+}
+
+impl StrictDecode for TranspileRef {
+    fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
+        let tag = u8::strict_decode(reader)?;
+        match tag {
+            0 => {
+                let mut adapter = ReadRawAdapter(reader);
+                decode_embedded_ty(&mut adapter).map(Box::new).map(Self::Embedded)
+            }
+            1 => TypeName::strict_decode(reader).map(Self::Named),
+            2 => SymbolRef::strict_decode(reader).map(Self::Extern),
+            wrong => Err(DecodeError::UnionTagNotKnown(s!("TranspileRef"), wrong)),
+        }
+    }
 }
 
 impl StrictDumb for Box<Ty<TranspileRef>> {
@@ -220,13 +325,13 @@ impl LibBuilder {
 
         for ty in types.values() {
             for (subty, _) in ty.type_refs() {
-                if let TranspileRef::Named(name) = subty {
-                    if !types.contains_key(name) {
-                        return Err(TranspileError::UnknownType {
-                            unknown: name.clone(),
-                            within: ty.clone(),
-                        });
-                    }
+                if let TranspileRef::Named(name) = subty
+                    && !types.contains_key(name)
+                {
+                    return Err(TranspileError::UnknownType {
+                        unknown: name.clone(),
+                        within: ty.clone(),
+                    });
                 }
             }
         }

@@ -23,8 +23,8 @@
 
 //! Checks strict values against provided strict type specification.
 
-use amplify::ascii::{AsAsciiStrError, AsciiString};
-use amplify::confined::NonEmptyOrdSet;
+use amplify::ascii::{AsciiError, AsciiStr};
+use amplify::confined::{ConfinedAsciiError, NonEmptyOrdSet};
 use amplify::Wrapper;
 use indexmap::IndexMap;
 
@@ -32,9 +32,7 @@ use super::{Blob, StrictVal};
 use crate::ast::EnumVariants;
 use crate::typesys::{SymbolicSys, TypeFqn, TypeSymbol};
 use crate::value::{EnumTag, StrictNum};
-use crate::{
-    FieldName, InvalidRString, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName,
-};
+use crate::{FieldName, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName};
 
 #[derive(Clone, Eq, PartialEq, Hash, Debug, From, Display)]
 #[display(inner)]
@@ -72,7 +70,7 @@ pub enum Error {
 
     /// invalid ASCII string "{0}".
     #[from]
-    InvalidAsciiString(AsAsciiStrError),
+    InvalidAsciiString(AsciiError),
 
     /// repeated value {1} in set `{0}`.
     RepeatedSetValue(TypeSpec, StrictVal),
@@ -98,7 +96,7 @@ pub enum Error {
 
     #[display(inner)]
     #[from]
-    InvalidFieldName(InvalidRString),
+    InvalidFieldName(ConfinedAsciiError),
 
     /// invalid enum tag `{0}`; allowed variants are {1}.
     EnumTagInvalid(EnumTag, EnumVariants),
@@ -246,16 +244,8 @@ impl TypeSystem {
             }
             (val @ StrictVal::List(_), Ty::Array(_, _)) => val,
 
-            // RString
+            // Confined ASCII string with distinct first-character charset
             (StrictVal::String(s), Ty::Tuple(fields)) if s.is_ascii() && fields.len() == 2 => {
-                /* Invalid: we need to preserve string structure
-                let first = fields.first().expect("checked length");
-                let rest = fields.last().expect("checked length");
-                let first =
-                    self.typify(StrictVal::Enum(EnumTag::Ord(s.as_bytes()[0] as u8)), *first)?;
-                let rest = self.typify(StrictVal::String(s[1..].to_owned()), *rest)?;
-                StrictVal::Tuple(vec![first.val, rest.val])
-                 */
                 StrictVal::String(s)
             }
 
@@ -266,7 +256,7 @@ impl TypeSystem {
                 StrictVal::Bytes(Blob(s.into_bytes()))
             }
             (StrictVal::String(s), Ty::List(_, _)) if s.is_ascii() => {
-                AsciiString::from_ascii(s.as_bytes()).map_err(|err| err.ascii_error())?;
+                AsciiStr::<crate::AsciiChar>::try_from_str(&s)?;
                 StrictVal::String(s)
             }
             (StrictVal::List(s), Ty::List(id, _)) => {

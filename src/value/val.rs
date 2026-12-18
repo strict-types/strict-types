@@ -23,7 +23,7 @@
 
 //! Strict value core types.
 
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use amplify::hex::ToHex;
 // use amplify::num::apfloat::ieee;
@@ -306,7 +306,7 @@ mod _serde {
         fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
         where D: Deserializer<'de> {
             if deserializer.is_human_readable() {
-                let hex = String::deserialize(deserializer)?;
+                let hex = amplify::serde::DeserBorrowStr::deserialize(deserializer)?;
                 Blob::from_hex(&hex).map_err(D::Error::custom)
             } else {
                 Vec::<u8>::deserialize(deserializer).map(Blob)

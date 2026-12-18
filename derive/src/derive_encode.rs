@@ -24,7 +24,7 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use syn::{Error, Index, Result};
 
-use crate::params::{DataInner, ParsedFields, ResolvedEnum, StrictDerive};
+use crate::params::{BoundMode, DataInner, ParsedFields, ResolvedEnum, StrictDerive};
 
 impl StrictDerive {
     pub fn derive_encode(&self) -> Result<TokenStream2> {
@@ -36,11 +36,11 @@ impl StrictDerive {
             DataInner::Struct(ParsedFields::Unit) => {
                 return Err(Error::new(
                     Span::call_site(),
-                    "StrictEncode must not be derived on a unit types. Use just a unit type \
-                     instead when encoding parent structure.",
+                    "StrictEncode must not be derived on unit types. Use just a unit type instead \
+                     when encoding parent structure.",
                 ));
             }
-            DataInner::Struct(ref parsed @ ParsedFields::Named(ref fields)) => {
+            DataInner::Struct(parsed @ ParsedFields::Named(fields)) => {
                 parsed.validate_field_count(self.conf.span, "struct")?;
                 let encoded_fields = fields.iter().filter(|f| !f.attr.skip).map(|f| &f.name);
                 quote! {
@@ -53,7 +53,7 @@ impl StrictDerive {
                     }
                 }
             }
-            DataInner::Struct(ref parsed @ ParsedFields::Unnamed(ref fields)) => {
+            DataInner::Struct(parsed @ ParsedFields::Unnamed(fields)) => {
                 parsed.validate_field_count(self.conf.span, "tuple struct")?;
                 let no = fields
                     .iter()
@@ -185,6 +185,6 @@ impl StrictDerive {
             DataInner::Union | DataInner::Uninhabited => unreachable!(),
         };
 
-        Ok(self.impl_trait(quote!(StrictEncode), body))
+        Ok(self.impl_trait(quote!(StrictEncode), BoundMode::Encode, body))
     }
 }

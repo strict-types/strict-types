@@ -22,14 +22,15 @@
 // the License.
 
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 
 use amplify_syn::{collect_all, ArgValueReq, AttrReq, ParametrizedAttr, Value, ValueClass};
 use heck::ToLowerCamelCase;
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use syn::ext::IdentExt;
 use syn::{
-    parse_quote, Attribute, Data, DeriveInput, Error, Field, Fields, Generics, Lit, LitInt, LitStr,
-    Path, Result, Type,
+    parse_quote, Attribute, Data, DeriveInput, Error, Field, Fields, GenericArgument, Generics,
+    Lit, LitInt, LitStr, Path, PathArguments, Result, Type,
 };
 
 const ATTR: &str = "strict_type";
@@ -215,6 +216,7 @@ pub enum VariantTags {
 pub struct ContainerAttr {
     pub span: Span,
     pub strict_crate: Path,
+    pub type_name: String,
     pub lib: Option<Value>,
     pub rename: Option<LitStr>,
     pub dumb: Option<Value>,
@@ -361,9 +363,9 @@ impl FieldAttr {
     }
 
     pub fn field_name(&self, name: &Ident) -> LitStr {
-        match self.rename {
+        match &self.rename {
             None => LitStr::new(&name.unraw().to_string().to_lower_camel_case(), name.span()),
-            Some(ref name) => name.clone(),
+            Some(name) => name.clone(),
         }
     }
 }
@@ -409,7 +411,7 @@ impl VariantAttr {
     }
 
     pub fn variant_name(&self, name: &Ident) -> LitStr {
-        match self.rename {
+        match &self.rename {
             None => {
                 let mut camel_case = name.unraw().to_string().to_lower_camel_case();
                 if camel_case.chars().next().is_some_and(|first| !first.is_alphabetic()) {
@@ -417,7 +419,7 @@ impl VariantAttr {
                 }
                 LitStr::new(&camel_case, name.span())
             }
-            Some(ref name) => name.clone(),
+            Some(name) => name.clone(),
         }
     }
 }
@@ -471,6 +473,13 @@ fn crate_from_attr(attr: &ParametrizedAttr) -> Option<Path> {
     })
 }
 
+fn rename_from_attr(attr: &ParametrizedAttr) -> Option<String> {
+    match attr.value(ATTR_RENAME) {
+        Some(Value::Lit(Lit::Str(s))) => Some(s.value()),
+        _ => None,
+    }
+}
+
 fn extract_container_attr(
     params: ParametrizedAttr,
     item_ident: &Ident,
@@ -482,11 +491,15 @@ fn extract_container_attr(
         ));
     };
     let strict_crate = crate_from_attr(&params).unwrap_or_else(|| parse_quote!(strict_types));
+    let rename = params.str(ATTR_RENAME).cloned();
+    let type_name =
+        rename.as_ref().map(LitStr::value).unwrap_or_else(|| item_ident.unraw().to_string());
     let conf = ContainerAttr {
         span: params.span(),
         strict_crate,
+        type_name,
         lib: Some(lib),
-        rename: params.str(ATTR_RENAME).cloned(),
+        rename,
         dumb: params.value(ATTR_DUMB).cloned(),
     };
     Ok((conf, params))
@@ -502,12 +515,218 @@ fn extract_enc_container_attr(
         .and_then(crate_from_attr)
         .or_else(|| st.and_then(crate_from_attr))
         .unwrap_or_else(|| parse_quote!(strict_types));
+    let type_name = se
+        .and_then(rename_from_attr)
+        .or_else(|| st.and_then(rename_from_attr))
+        .unwrap_or_else(|| item_ident.unraw().to_string());
     ContainerAttr {
         span,
         strict_crate,
+        type_name,
         lib: None,
         rename: None,
         dumb: None,
+    }
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum BoundMode {
+    None,
+    Encode,
+    Decode,
+    Dumb,
+    TypeStruct,
+    TypeUnion,
+}
+
+fn type_mentions_param(ty: &Type, type_params: &BTreeSet<Ident>) -> bool {
+    match ty {
+        Type::Path(tp) => {
+            if let Some(qself) = &tp.qself {
+                if type_mentions_param(&qself.ty, type_params) {
+                    return true;
+                }
+            } else if tp.path.leading_colon.is_none()
+                && tp.path.segments.first().is_some_and(|seg| type_params.contains(&seg.ident))
+            {
+                return true;
+            }
+            tp.path.segments.iter().any(|seg| match &seg.arguments {
+                PathArguments::AngleBracketed(args) => args.args.iter().any(|arg| match arg {
+                    GenericArgument::Type(inner) => type_mentions_param(inner, type_params),
+                    GenericArgument::AssocType(assoc) => {
+                        type_mentions_param(&assoc.ty, type_params)
+                    }
+                    _ => false,
+                }),
+                _ => false,
+            })
+        }
+        Type::Tuple(tup) => tup.elems.iter().any(|elem| type_mentions_param(elem, type_params)),
+        Type::Array(arr) => type_mentions_param(&arr.elem, type_params),
+        Type::Slice(sl) => type_mentions_param(&sl.elem, type_params),
+        Type::Reference(r) => type_mentions_param(&r.elem, type_params),
+        Type::Paren(p) => type_mentions_param(&p.elem, type_params),
+        Type::Group(g) => type_mentions_param(&g.elem, type_params),
+        _ => false,
+    }
+}
+
+fn collect_bounds(
+    ty: &Type,
+    type_params: &BTreeSet<Ident>,
+    skip_default_containers: bool,
+    out_params: &mut BTreeSet<Ident>,
+    out_assoc: &mut Vec<Type>,
+) {
+    match ty {
+        Type::Path(tp) => {
+            if tp.qself.is_none() {
+                if tp.path.leading_colon.is_none() && tp.path.segments.len() == 1 {
+                    let seg = &tp.path.segments[0];
+                    if seg.arguments.is_empty() && type_params.contains(&seg.ident) {
+                        out_params.insert(seg.ident.clone());
+                        return;
+                    }
+                }
+                if tp.path.leading_colon.is_none() && tp.path.segments.len() > 1 {
+                    let first = &tp.path.segments[0];
+                    if first.arguments.is_empty() && type_params.contains(&first.ident) {
+                        out_assoc.push(ty.clone());
+                        return;
+                    }
+                }
+                let Some(last) = tp.path.segments.last() else {
+                    return;
+                };
+                if last.ident == "PhantomData" {
+                    return;
+                }
+                if skip_default_containers
+                    && matches!(
+                        last.ident.to_string().as_str(),
+                        "Option" | "Vec" | "VecDeque" | "BTreeSet" | "BTreeMap"
+                    )
+                {
+                    return;
+                }
+                for seg in &tp.path.segments {
+                    if let PathArguments::AngleBracketed(args) = &seg.arguments {
+                        for arg in &args.args {
+                            match arg {
+                                GenericArgument::Type(arg_ty) => collect_bounds(
+                                    arg_ty,
+                                    type_params,
+                                    skip_default_containers,
+                                    out_params,
+                                    out_assoc,
+                                ),
+                                GenericArgument::AssocType(assoc) => collect_bounds(
+                                    &assoc.ty,
+                                    type_params,
+                                    skip_default_containers,
+                                    out_params,
+                                    out_assoc,
+                                ),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            } else if type_mentions_param(ty, type_params) {
+                out_assoc.push(ty.clone());
+            }
+        }
+        Type::Tuple(tup) => {
+            for elem in &tup.elems {
+                collect_bounds(elem, type_params, skip_default_containers, out_params, out_assoc);
+            }
+        }
+        Type::Array(arr) => {
+            collect_bounds(&arr.elem, type_params, skip_default_containers, out_params, out_assoc)
+        }
+        Type::Slice(sl) => {
+            collect_bounds(&sl.elem, type_params, skip_default_containers, out_params, out_assoc)
+        }
+        Type::Reference(r) => {
+            if skip_default_containers {
+                if type_mentions_param(ty, type_params) {
+                    out_assoc.push(ty.clone());
+                }
+            } else {
+                collect_bounds(&r.elem, type_params, false, out_params, out_assoc);
+            }
+        }
+        Type::Paren(p) => {
+            collect_bounds(&p.elem, type_params, skip_default_containers, out_params, out_assoc)
+        }
+        Type::Group(g) => {
+            collect_bounds(&g.elem, type_params, skip_default_containers, out_params, out_assoc)
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_parsed_fields_bounds(
+    fields: &ParsedFields,
+    mode: BoundMode,
+    has_container_dumb: bool,
+    type_params: &BTreeSet<Ident>,
+    type_only_params: &mut BTreeSet<Ident>,
+    type_only_assoc: &mut Vec<Type>,
+    primary_params: &mut BTreeSet<Ident>,
+    primary_assoc: &mut Vec<Type>,
+    default_params: &mut BTreeSet<Ident>,
+    default_assoc: &mut Vec<Type>,
+) {
+    let mut visit_field = |ty: &Type, attr: &FieldAttr| match mode {
+        BoundMode::None => {}
+        BoundMode::Encode | BoundMode::TypeUnion => {
+            if !attr.skip {
+                collect_bounds(ty, type_params, false, primary_params, primary_assoc);
+            }
+        }
+        BoundMode::TypeStruct => {
+            if !attr.skip {
+                if has_container_dumb || attr.dumb.is_some() {
+                    collect_bounds(ty, type_params, false, type_only_params, type_only_assoc);
+                } else {
+                    collect_bounds(ty, type_params, false, primary_params, primary_assoc);
+                }
+            } else if !has_container_dumb && attr.dumb.is_none() {
+                collect_bounds(ty, type_params, true, default_params, default_assoc);
+            }
+        }
+        BoundMode::Decode => {
+            if !attr.skip {
+                collect_bounds(ty, type_params, false, primary_params, primary_assoc);
+            } else {
+                collect_bounds(ty, type_params, true, default_params, default_assoc);
+            }
+        }
+        BoundMode::Dumb => {
+            if attr.dumb.is_none() {
+                if !attr.skip {
+                    collect_bounds(ty, type_params, false, primary_params, primary_assoc);
+                } else {
+                    collect_bounds(ty, type_params, true, default_params, default_assoc);
+                }
+            }
+        }
+    };
+    match fields {
+        ParsedFields::Unit => {}
+        ParsedFields::Named(items) => {
+            for f in items {
+                visit_field(&f.ty, &f.attr);
+            }
+        }
+        ParsedFields::Unnamed(items) => {
+            for f in items {
+                visit_field(&f.ty, &f.attr);
+            }
+        }
     }
 }
 
@@ -519,10 +738,115 @@ pub struct StrictDerive {
 }
 
 impl StrictDerive {
-    pub fn impl_trait(&self, trait_name: TokenStream2, body: TokenStream2) -> TokenStream2 {
+    pub fn impl_trait(
+        &self,
+        trait_name: TokenStream2,
+        mode: BoundMode,
+        body: TokenStream2,
+    ) -> TokenStream2 {
         let trait_crate = &self.conf.strict_crate;
         let ident_name = &self.name;
-        let (impl_generics, ty_generics, where_clause) = self.generics.split_for_impl();
+        let mut generics = self.generics.clone();
+        let type_params: BTreeSet<Ident> =
+            generics.type_params().map(|tp| tp.ident.clone()).collect();
+        if mode != BoundMode::None && !type_params.is_empty() {
+            let has_container_dumb = self.conf.dumb.is_some();
+            let mut type_only_params = BTreeSet::new();
+            let mut type_only_assoc = Vec::new();
+            let mut primary_params = BTreeSet::new();
+            let mut primary_assoc = Vec::new();
+            let mut default_params = BTreeSet::new();
+            let mut default_assoc = Vec::new();
+            match &self.inner {
+                DataInner::Struct(fields) => collect_parsed_fields_bounds(
+                    fields,
+                    mode,
+                    has_container_dumb,
+                    &type_params,
+                    &mut type_only_params,
+                    &mut type_only_assoc,
+                    &mut primary_params,
+                    &mut primary_assoc,
+                    &mut default_params,
+                    &mut default_assoc,
+                ),
+                DataInner::Enum { variants, .. } => {
+                    for var in variants {
+                        if mode == BoundMode::Dumb && !var.attr.dumb {
+                            continue;
+                        }
+                        collect_parsed_fields_bounds(
+                            &var.fields,
+                            mode,
+                            has_container_dumb,
+                            &type_params,
+                            &mut type_only_params,
+                            &mut type_only_assoc,
+                            &mut primary_params,
+                            &mut primary_assoc,
+                            &mut default_params,
+                            &mut default_assoc,
+                        );
+                        if mode == BoundMode::TypeUnion && !has_container_dumb && var.attr.dumb {
+                            collect_parsed_fields_bounds(
+                                &var.fields,
+                                BoundMode::Dumb,
+                                false,
+                                &type_params,
+                                &mut BTreeSet::new(),
+                                &mut Vec::new(),
+                                &mut BTreeSet::new(),
+                                &mut Vec::new(),
+                                &mut default_params,
+                                &mut default_assoc,
+                            );
+                        }
+                    }
+                }
+                DataInner::Union | DataInner::Uninhabited => {}
+            }
+            if !type_only_params.is_empty()
+                || !type_only_assoc.is_empty()
+                || !primary_params.is_empty()
+                || !primary_assoc.is_empty()
+                || !default_params.is_empty()
+                || !default_assoc.is_empty()
+            {
+                let where_clause = generics.make_where_clause();
+                let bound_tokens = match mode {
+                    BoundMode::Encode => quote!(#trait_crate::StrictEncode),
+                    BoundMode::Decode => quote!(#trait_crate::StrictDecode),
+                    BoundMode::Dumb => quote!(#trait_crate::StrictDumb),
+                    BoundMode::TypeStruct | BoundMode::TypeUnion => {
+                        quote!(#trait_crate::StrictType + #trait_crate::StrictDumb)
+                    }
+                    BoundMode::None => unreachable!(),
+                };
+                for param in type_only_params {
+                    if !primary_params.contains(&param) {
+                        where_clause
+                            .predicates
+                            .push(parse_quote!(#param: #trait_crate::StrictType));
+                    }
+                }
+                for assoc_ty in type_only_assoc {
+                    where_clause.predicates.push(parse_quote!(#assoc_ty: #trait_crate::StrictType));
+                }
+                for param in primary_params {
+                    where_clause.predicates.push(parse_quote!(#param: #bound_tokens));
+                }
+                for assoc_ty in primary_assoc {
+                    where_clause.predicates.push(parse_quote!(#assoc_ty: #bound_tokens));
+                }
+                for param in default_params {
+                    where_clause.predicates.push(parse_quote!(#param: ::core::default::Default));
+                }
+                for assoc_ty in default_assoc {
+                    where_clause.predicates.push(parse_quote!(#assoc_ty: ::core::default::Default));
+                }
+            }
+        }
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
         quote! {
             #[automatically_derived]
             impl #impl_generics #trait_crate::#trait_name for #ident_name #ty_generics #where_clause {
@@ -640,13 +964,10 @@ impl StrictDerive {
 
                 for (index, var) in variants.iter().enumerate() {
                     match &var.fields {
-                        ParsedFields::Named(f) if !f.is_empty() => {
+                        ParsedFields::Unit => {}
+                        ParsedFields::Named(_) | ParsedFields::Unnamed(_) => {
                             var.fields.validate_field_count(var.name.span(), "enum variant")?;
                         }
-                        ParsedFields::Unnamed(f) if !f.is_empty() => {
-                            var.fields.validate_field_count(var.name.span(), "enum variant")?;
-                        }
-                        _ => {}
                     }
 
                     let (tag_span, tag_val) = match (tags, var.attr.tag_u8) {

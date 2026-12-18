@@ -329,7 +329,7 @@ mod test {
     fn spec_byte_size() {
         assert_eq!(Primitive::UNIT.byte_size(), 0);
         assert_eq!(Primitive::BYTE.byte_size(), 1);
-        assert_eq!(alloc::string::ToString::to_string(&Primitive::RESERVED), "Reserved");
+        assert_eq!(Primitive::RESERVED.to_string(), "Reserved");
     }
 
     #[test]

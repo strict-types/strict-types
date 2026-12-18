@@ -23,27 +23,28 @@
 // the License.
 
 use alloc::borrow::{Borrow, Cow, ToOwned};
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::{self, Debug, Display, Formatter};
 use core::marker::PhantomData;
 use core::ops::Deref;
 use core::str::FromStr;
 
-use crate::stl::{AlphaCapsLodash, AlphaLodash, AlphaNumLodash, AlphaSmallLodash};
+use amplify::ascii::{AsciiCharset, AsciiStr, AsciiString};
+use amplify::confined::{self, Confined, ConfinedAsciiError, NonEmptyAscii};
+
+use crate::stl::{AlphaLowerUnderscore, AlphaNumUnderscore, AlphaUnderscore, AlphaUpperUnderscore};
 use crate::{
-    DecodeError, InvalidRString, IoError, RString, ReadRaw, RestrictedCharSet, Sizing,
-    StrictDecode, StrictDumb, StrictEncode, StrictProduct, StrictTuple, StrictType, TypedWrite,
-    WriteRaw, LIB_EMBEDDED, STRICT_TYPES_LIB,
+    DecodeError, IoError, ReadRaw, Sizing, StrictDecode, StrictDumb, StrictEncode, StrictProduct,
+    StrictTuple, StrictType, TypedWrite, WriteRaw, LIB_EMBEDDED, STRICT_TYPES_LIB,
 };
 
 pub const IDENT_MAX_LEN: usize = 100;
 
-struct IdentStr<C1: RestrictedCharSet, C: RestrictedCharSet>(PhantomData<(C1, C)>);
+struct IdentStr<C1: AsciiCharset, C: AsciiCharset>(PhantomData<(C1, C)>);
 
-impl<
-        C1: RestrictedCharSet + StrictType + StrictDumb,
-        C: RestrictedCharSet + StrictType + StrictDumb,
-    > StrictType for IdentStr<C1, C>
+impl<C1: AsciiCharset + StrictType + StrictDumb, C: AsciiCharset + StrictType + StrictDumb>
+    StrictType for IdentStr<C1, C>
 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
     fn strict_name() -> Option<TypeName> { None }
@@ -51,7 +52,28 @@ impl<
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let sizing = Sizing::new(1, IDENT_MAX_LEN as u64);
-        Ok(writer.register_rstring(&C::strict_dumb(), &C1::strict_dumb(), sizing))
+        Ok(writer.register_ascii(&C1::strict_dumb(), &C::strict_dumb(), sizing))
+    }
+}
+
+#[inline]
+const fn check_ident<C1: AsciiCharset>(s: &str) -> Result<(), ConfinedAsciiError> {
+    let len = s.len();
+    if len == 0 {
+        return Err(ConfinedAsciiError::Confinement(confined::Error::Undersize {
+            len: 0,
+            min_len: 1,
+        }));
+    }
+    if len > IDENT_MAX_LEN {
+        return Err(ConfinedAsciiError::Confinement(confined::Error::Oversize {
+            len,
+            max_len: IDENT_MAX_LEN,
+        }));
+    }
+    match AsciiStr::<C1, AlphaNumUnderscore>::try_from_str(s) {
+        Ok(_) => Ok(()),
+        Err(err) => Err(ConfinedAsciiError::Ascii(err)),
     }
 }
 
@@ -63,26 +85,22 @@ macro_rules! define_ident {
         impl $ty {
             #[inline]
             pub const fn from_static(s: &'static str) -> Self {
-                let bytes = s.as_bytes();
-                if bytes.is_empty() || bytes.len() > IDENT_MAX_LEN {
+                if s.is_empty() || s.len() > IDENT_MAX_LEN {
                     panic!(concat!("invalid ", $label, " length"));
                 }
-                if !<$c1>::contains(bytes[0]) {
-                    panic!(concat!("invalid starting character in ", $label));
-                }
-                let mut i = 1;
-                while i < bytes.len() {
-                    if !AlphaNumLodash::contains(bytes[i]) {
-                        panic!(concat!("invalid character in ", $label));
-                    }
-                    i += 1;
-                }
+                let _ = AsciiStr::<$c1, AlphaNumUnderscore>::from_static(s);
                 Self(Cow::Borrowed(s))
             }
 
             /// Returns string reference.
             #[inline]
             pub fn as_str(&self) -> &str { self.0.as_ref() }
+
+            /// Returns validated [`AsciiStr`] slice view.
+            #[inline]
+            pub fn as_ascii_str(&self) -> AsciiStr<'_, $c1, AlphaNumUnderscore> {
+                AsciiStr::try_from_str(self.as_str()).expect("identifier charset invariant")
+            }
         }
 
         impl Deref for $ty {
@@ -122,17 +140,19 @@ macro_rules! define_ident {
             fn from(s: &'static str) -> Self { Self::from_static(s) }
         }
 
-        impl From<RString<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN>> for $ty {
+        impl From<NonEmptyAscii<IDENT_MAX_LEN, $c1, AlphaNumUnderscore>> for $ty {
             #[inline]
-            fn from(r: RString<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN>) -> Self {
+            fn from(r: NonEmptyAscii<IDENT_MAX_LEN, $c1, AlphaNumUnderscore>) -> Self {
                 Self(Cow::Owned(String::from(r)))
             }
         }
 
-        impl From<$ty> for RString<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN> {
+        impl From<$ty> for NonEmptyAscii<IDENT_MAX_LEN, $c1, AlphaNumUnderscore> {
             #[inline]
             fn from(ident: $ty) -> Self {
-                RString::try_from(ident.as_str().as_bytes()).expect("valid identifier")
+                let ascii = AsciiString::from_string(ident.0.into_owned())
+                    .expect("valid identifier");
+                Confined::from_checked(ascii)
             }
         }
 
@@ -142,20 +162,39 @@ macro_rules! define_ident {
         }
 
         impl FromStr for $ty {
-            type Err = InvalidRString;
+            type Err = ConfinedAsciiError;
             #[inline]
             fn from_str(s: &str) -> Result<Self, Self::Err> {
-                RString::<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN>::check_str(s)?;
+                check_ident::<$c1>(s)?;
                 Ok(Self(Cow::Owned(s.to_owned())))
             }
         }
 
         impl TryFrom<String> for $ty {
-            type Error = InvalidRString;
+            type Error = ConfinedAsciiError;
             #[inline]
             fn try_from(s: String) -> Result<Self, Self::Error> {
-                RString::<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN>::check_str(&s)?;
+                check_ident::<$c1>(&s)?;
                 Ok(Self(Cow::Owned(s)))
+            }
+        }
+
+        impl TryFrom<Box<str>> for $ty {
+            type Error = ConfinedAsciiError;
+            #[inline]
+            fn try_from(s: Box<str>) -> Result<Self, Self::Error> {
+                check_ident::<$c1>(&s)?;
+                Ok(Self(Cow::Owned(String::from(s))))
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl TryFrom<amplify::serde::DeserBorrowStr<'_>> for $ty {
+            type Error = ConfinedAsciiError;
+            #[inline]
+            fn try_from(s: amplify::serde::DeserBorrowStr<'_>) -> Result<Self, Self::Error> {
+                check_ident::<$c1>(&s)?;
+                Ok(Self(Cow::Owned(String::from(s))))
             }
         }
 
@@ -169,7 +208,7 @@ macro_rules! define_ident {
 
             #[inline]
             fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
-                writer.write_newtype::<Self>(&IdentStr::<$c1, AlphaNumLodash>(PhantomData))
+                writer.write_newtype::<Self>(&IdentStr::<$c1, AlphaNumUnderscore>(PhantomData))
             }
         }
 
@@ -192,13 +231,14 @@ macro_rules! define_ident {
         impl StrictDecode for $ty {
             #[inline]
             fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
-                RString::<$c1, AlphaNumLodash, 1, IDENT_MAX_LEN>::strict_decode(reader)
+                NonEmptyAscii::<IDENT_MAX_LEN, $c1, AlphaNumUnderscore>::strict_decode(reader)
                     .map(Self::from)
             }
         }
 
         #[cfg(feature = "serde")]
         impl serde::Serialize for $ty {
+            #[inline]
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 serializer.serialize_str(self.as_str())
             }
@@ -206,8 +246,9 @@ macro_rules! define_ident {
 
         #[cfg(feature = "serde")]
         impl<'de> serde::Deserialize<'de> for $ty {
+            #[inline]
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let s = String::deserialize(deserializer)?;
+                let s = amplify::serde::DeserBorrowStr::deserialize(deserializer)?;
                 Self::try_from(s).map_err(serde::de::Error::custom)
             }
         }
@@ -233,14 +274,15 @@ macro_rules! define_ident {
     };
 }
 
-define_ident!(Ident, AlphaLodash, "identifier");
-define_ident!(TypeName, AlphaCapsLodash, "type name", subtype);
-define_ident!(FieldName, AlphaSmallLodash, "field name", subtype);
-define_ident!(VariantName, AlphaSmallLodash, "variant name", subtype);
-define_ident!(LibName, AlphaCapsLodash, "library name", subtype);
+define_ident!(Ident, AlphaUnderscore, "identifier");
+define_ident!(TypeName, AlphaUpperUnderscore, "type name", subtype);
+define_ident!(FieldName, AlphaLowerUnderscore, "field name", subtype);
+define_ident!(VariantName, AlphaLowerUnderscore, "variant name", subtype);
+define_ident!(LibName, AlphaUpperUnderscore, "library name", subtype);
 
 #[cfg(test)]
 mod test {
+    use alloc::boxed::Box;
     use alloc::collections::BTreeSet;
     use alloc::string::String;
     use core::str::FromStr;
@@ -271,6 +313,22 @@ mod test {
         test_object_encoding_roundtrip::<_, 1024>(&CONST_LIB).unwrap();
 
         assert_eq!(String::from(CONST_TYPE.into_ident()), "ValidType");
+        assert_eq!(CONST_IDENT.as_ascii_str().as_str(), "valid_Ident_1");
+
+        let boxed: Ident = Box::<str>::from("valid_Ident_1").try_into().unwrap();
+        assert_eq!(boxed, CONST_IDENT);
+
+        let non_empty: crate::NonEmptyAscii<
+            { crate::IDENT_MAX_LEN },
+            crate::stl::AlphaUnderscore,
+            crate::stl::AlphaNumUnderscore,
+        > = CONST_IDENT.into();
+        assert_eq!(non_empty.as_str(), "valid_Ident_1");
+        assert_eq!(Ident::from(non_empty), CONST_IDENT);
+
+        let sem_id = crate::SemId::unit();
+        let sem_str = String::from(sem_id);
+        assert_eq!(crate::SemId::try_from(sem_str.as_str()).unwrap(), sem_id);
     }
 
     #[cfg(feature = "serde")]

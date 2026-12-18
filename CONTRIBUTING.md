@@ -81,8 +81,8 @@ When proposing changes via a pull-request or patch:
 ### Preparing PRs
 
 The main library development happens in the `master` branch. This branch must
-always compile without errors (using Travis CI). All external contributions are
-made within PRs into this branch.
+always compile without errors (using GitHub Actions CI). All external
+contributions are made within PRs into this branch.
 
 Prerequisites that a PR must satisfy for merging into the `master` branch:
 * the tip of any PR branch must compile and pass unit tests with no errors, with
@@ -155,7 +155,7 @@ grammar fixes.
 Coding Conventions
 ------------------
 Our CI enforces [clippy's](https://github.com/rust-lang/rust-clippy)
-[default linting](https://rust-lang.github.io/rust-clippy/rust-1.52.0/index.html)
+[default linting](https://rust-lang.github.io/rust-clippy/stable/index.html)
 and [rustfmt](https://github.com/rust-lang/rustfmt) formatting defined by rules
 in [.rustfmt.toml](./.rustfmt.toml). The linter should be run with current
 stable rust compiler, while formatter requires nightly version due to the use of
@@ -166,7 +166,7 @@ If you use rustup, to lint locally you may run the following instructions:
 ```console
 rustup component add clippy
 rustup component add fmt
-cargo +stable clippy --workspace --all-features
+cargo +stable clippy --workspace --all-features --all-targets -- -D warnings
 cargo +nightly fmt --all
 ```
 

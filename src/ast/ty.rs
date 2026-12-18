@@ -21,9 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Debug, Display, Formatter};
-use std::ops::Deref;
+use alloc::collections::{BTreeMap, BTreeSet};
+use core::fmt::{self, Debug, Display, Formatter};
+use core::ops::Deref;
 
 use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
 use amplify::Wrapper;
@@ -200,6 +200,9 @@ impl<Ref: TypeRef> Ty<Ref> {
             fields.first().as_ty().map(Self::is_char_enum).unwrap_or_default()
         } else if let Ty::Enum(variants) = self {
             variants.iter().all(|variant| (32..=127).contains(&variant.tag))
+                || (variants.len() == 128
+                    && variants.first().is_some_and(|v| v.tag == 0 && v.name.as_str() == "nul")
+                    && variants.last().is_some_and(|v| v.tag == 127 && v.name.as_str() == "del"))
         } else {
             false
         }
@@ -236,10 +239,10 @@ impl<Ref: TypeRef> Ty<Ref> {
     }
 
     pub fn as_wrapped_ty(&self) -> Option<&Ty<Ref>> {
-        if let Ty::Tuple(fields) = self {
-            if fields.len() == 1 {
-                return fields.first().as_ty();
-            }
+        if let Ty::Tuple(fields) = self
+            && fields.len() == 1
+        {
+            return fields.first().as_ty();
         }
         None
     }

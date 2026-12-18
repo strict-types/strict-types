@@ -21,11 +21,16 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+pub use amplify::ascii::{
+    Alpha, AlphaDash, AlphaDot, AlphaLower, AlphaLowerDash, AlphaLowerDot, AlphaLowerNum,
+    AlphaLowerUnderscore, AlphaNum, AlphaNumDash, AlphaNumDot, AlphaNumUnderscore, AlphaUnderscore,
+    AlphaUpper, AlphaUpperDash, AlphaUpperDot, AlphaUpperNum, AlphaUpperUnderscore, AsciiChar,
+    AsciiCharset, AsciiError, AsciiPrintable, AsciiStr, AsciiString, Dec, DecDot, FromAsciiError,
+    Hex, HexLower, HexUpper, InvalidAsciiChar,
+};
 pub use amplify::confined::{
-    Alpha, AlphaCaps, AlphaCapsDash, AlphaCapsDot, AlphaCapsLodash, AlphaCapsNum, AlphaDash,
-    AlphaDot, AlphaLodash, AlphaNum, AlphaNumDash, AlphaNumDot, AlphaNumLodash, AlphaSmall,
-    AlphaSmallDash, AlphaSmallDot, AlphaSmallLodash, AsciiPrintable, AsciiSym, CharsetError, Dec,
-    DecDot, HexDecCaps, HexDecSmall, InvalidRString, RString, RestrictedCharSet,
+    ConfinedAscii, ConfinedAsciiError, LargeAscii, MediumAscii, NonEmptyAscii, SmallAscii,
+    TinyAscii,
 };
 use amplify::num::{u1, u2, u3, u4, u5, u6, u7};
 
@@ -37,9 +42,9 @@ use crate::{
 };
 
 pub const LIB_ID_STD: &str =
-    "stl:gonrTQ8L-cFSvdEs-F6MHXnS-MDplxjy-8_lZ5j5-_lY8MWo#delete-roman-hair";
+    "stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#giraffe-robert-snake";
 pub const LIB_ID_STRICT_TYPES: &str =
-    "stl:6Z6S5ztA-l3_RfoW-uOIW~K0-04t7R_3-KIiByhE-1W4rPFA#henry-heart-survive";
+    "stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#caviar-fortune-wedding";
 
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
@@ -141,7 +146,7 @@ impl_u!(U7, u7, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
                 _110 _111 _112 _113 _114 _115 _116 _117 _118 _119
                 _120 _121 _122 _123 _124 _125 _126 _127);
 
-impl StrictType for AsciiSym {
+impl StrictType for AsciiChar {
     const STRICT_LIB_NAME: &'static str = LIB_NAME_STD;
     #[inline]
     fn strict_name() -> Option<TypeName> { Some(tn!("Ascii")) }
@@ -150,7 +155,7 @@ impl StrictType for AsciiSym {
         writer.write_enum(*self)
     }
 }
-impl StrictSum for AsciiSym {
+impl StrictSum for AsciiChar {
     const ALL_VARIANTS: &'static [(u8, &'static str)] = &[
         (b'\0', "nul"),
         (0x01, "soh"),
@@ -247,7 +252,7 @@ impl StrictSum for AsciiSym {
         (b'\\', "backSlash"),
         (b']', "sqBracketR"),
         (b'^', "caret"),
-        (b'_', "lodash"),
+        (b'_', "underscore"),
         (b'`', "backtick"),
         (b'a', "a"),
         (b'b', "b"),
@@ -284,7 +289,7 @@ impl StrictSum for AsciiSym {
     #[inline]
     fn variant_name(&self) -> &'static str { Self::ALL_VARIANTS[self.as_byte() as usize].1 }
 }
-impl StrictEnum for AsciiSym {}
+impl StrictEnum for AsciiChar {}
 
 impl StrictType for AsciiPrintable {
     const STRICT_LIB_NAME: &'static str = LIB_NAME_STD;
@@ -296,7 +301,7 @@ impl StrictType for AsciiPrintable {
 
 impl StrictSum for AsciiPrintable {
     const ALL_VARIANTS: &'static [(u8, &'static str)] =
-        AsciiSym::ALL_VARIANTS.split_at(0x20).1.split_at(0x7F - 0x20).0;
+        AsciiChar::ALL_VARIANTS.split_at(0x20).1.split_at(0x7F - 0x20).0;
 
     #[inline]
     fn variant_name(&self) -> &'static str {
@@ -335,8 +340,8 @@ macro_rules! charset_enum {
     (@acc $name:ident, [ dash $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [ $($acc)* (Dash, "dash"), ]);
     };
-    (@acc $name:ident, [ lodash $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
-        charset_enum!(@acc $name, [ $($rest),* ] -> [ $($acc)* (Lodash, "lodash"), ]);
+    (@acc $name:ident, [ underscore $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
+        charset_enum!(@acc $name, [ $($rest),* ] -> [ $($acc)* (Underscore, "underscore"), ]);
     };
     (@acc $name:ident, [ digits $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [
@@ -353,29 +358,29 @@ macro_rules! charset_enum {
             (Nine, "nine"),
         ]);
     };
-    (@acc $name:ident, [ hex_caps $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
+    (@acc $name:ident, [ hex_upper $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [
             $($acc)*
-            (Ten, "ten"),
-            (Eleven, "eleven"),
-            (Twelve, "twelve"),
-            (Thirteen, "thirteen"),
-            (Fourteen, "fourteen"),
-            (Fifteen, "fifteen"),
+            (A, "_A"),
+            (B, "_B"),
+            (C, "_C"),
+            (D, "_D"),
+            (E, "_E"),
+            (F, "_F"),
         ]);
     };
-    (@acc $name:ident, [ hex_small $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
+    (@acc $name:ident, [ hex_lower $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [
             $($acc)*
-            (Ten, "ten"),
-            (Eleven, "eleven"),
-            (Twelve, "twelve"),
-            (Thirteen, "thirteen"),
-            (Fourteen, "fourteen"),
-            (Fifteen, "fifteen"),
+            (a, "a"),
+            (b, "b"),
+            (c, "c"),
+            (d, "d"),
+            (e, "e"),
+            (f, "f"),
         ]);
     };
-    (@acc $name:ident, [ caps $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
+    (@acc $name:ident, [ upper $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [
             $($acc)*
             (A, "_A"), (B, "_B"), (C, "_C"), (D, "_D"), (E, "_E"), (F, "_F"), (G, "_G"),
@@ -384,16 +389,7 @@ macro_rules! charset_enum {
             (V, "_V"), (W, "_W"), (X, "_X"), (Y, "_Y"), (Z, "_Z"),
         ]);
     };
-    (@acc $name:ident, [ small_upper $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
-        charset_enum!(@acc $name, [ $($rest),* ] -> [
-            $($acc)*
-            (A, "a"), (B, "b"), (C, "c"), (D, "d"), (E, "e"), (F, "f"), (G, "g"),
-            (H, "h"), (I, "i"), (J, "j"), (K, "k"), (L, "l"), (M, "m"), (N, "n"),
-            (O, "o"), (P, "p"), (Q, "q"), (R, "r"), (S, "s"), (T, "t"), (U, "u"),
-            (V, "v"), (W, "w"), (X, "x"), (Y, "y"), (Z, "z"),
-        ]);
-    };
-    (@acc $name:ident, [ small $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
+    (@acc $name:ident, [ lower $(, $rest:ident)* ] -> [ $($acc:tt)* ]) => {
         charset_enum!(@acc $name, [ $($rest),* ] -> [
             $($acc)*
             (a, "a"), (b, "b"), (c, "c"), (d, "d"), (e, "e"), (f, "f"), (g, "g"),
@@ -404,31 +400,33 @@ macro_rules! charset_enum {
     };
 }
 
-charset_enum!(AlphaCaps; caps);
-charset_enum!(AlphaCapsDot; dot, caps);
-charset_enum!(AlphaCapsDash; dash, caps);
-charset_enum!(AlphaCapsLodash; caps, lodash);
+charset_enum!(AlphaUpper; upper);
+charset_enum!(AlphaUpperDot; dot, upper);
+charset_enum!(AlphaUpperDash; dash, upper);
+charset_enum!(AlphaUpperUnderscore; upper, underscore);
 
-charset_enum!(AlphaSmall; small_upper);
-charset_enum!(AlphaSmallDot; dot, small_upper);
-charset_enum!(AlphaSmallDash; dash, small_upper);
-charset_enum!(AlphaSmallLodash; lodash, small_upper);
+charset_enum!(AlphaLower; lower);
+charset_enum!(AlphaLowerDot; dot, lower);
+charset_enum!(AlphaLowerDash; dash, lower);
+charset_enum!(AlphaLowerUnderscore; underscore, lower);
 
-charset_enum!(Alpha; caps, small);
-charset_enum!(AlphaDot; dot, caps, small);
-charset_enum!(AlphaDash; dash, caps, small);
-charset_enum!(AlphaLodash; caps, lodash, small);
+charset_enum!(Alpha; upper, lower);
+charset_enum!(AlphaDot; dot, upper, lower);
+charset_enum!(AlphaDash; dash, upper, lower);
+charset_enum!(AlphaUnderscore; upper, underscore, lower);
 
 charset_enum!(Dec; digits);
 charset_enum!(DecDot; dot, digits);
-charset_enum!(HexDecCaps; digits, hex_caps);
-charset_enum!(HexDecSmall; digits, hex_small);
+charset_enum!(Hex; digits, hex_upper, hex_lower);
+charset_enum!(HexUpper; digits, hex_upper);
+charset_enum!(HexLower; digits, hex_lower);
 
-charset_enum!(AlphaCapsNum; digits, caps);
-charset_enum!(AlphaNum; digits, caps, small);
-charset_enum!(AlphaNumDot; dot, digits, caps, small);
-charset_enum!(AlphaNumDash; dash, digits, caps, small);
-charset_enum!(AlphaNumLodash; digits, caps, lodash, small);
+charset_enum!(AlphaUpperNum; digits, upper);
+charset_enum!(AlphaLowerNum; digits, lower);
+charset_enum!(AlphaNum; digits, upper, lower);
+charset_enum!(AlphaNumDot; dot, digits, upper, lower);
+charset_enum!(AlphaNumDash; dash, digits, upper, lower);
+charset_enum!(AlphaNumUnderscore; digits, upper, underscore, lower);
 
 fn _std_sym() -> Result<SymbolicLib, TranspileError> {
     LibBuilder::with(libname!(LIB_NAME_STD), None)
@@ -440,29 +438,31 @@ fn _std_sym() -> Result<SymbolicLib, TranspileError> {
         .transpile::<U5>()
         .transpile::<U6>()
         .transpile::<U7>()
-        .transpile::<AsciiSym>()
+        .transpile::<AsciiChar>()
         .transpile::<AsciiPrintable>()
         .transpile::<Alpha>()
         .transpile::<AlphaDot>()
         .transpile::<AlphaDash>()
-        .transpile::<AlphaLodash>()
-        .transpile::<AlphaCaps>()
-        .transpile::<AlphaCapsDot>()
-        .transpile::<AlphaCapsDash>()
-        .transpile::<AlphaCapsLodash>()
-        .transpile::<AlphaSmall>()
-        .transpile::<AlphaSmallDot>()
-        .transpile::<AlphaSmallDash>()
-        .transpile::<AlphaSmallLodash>()
+        .transpile::<AlphaUnderscore>()
+        .transpile::<AlphaUpper>()
+        .transpile::<AlphaUpperDot>()
+        .transpile::<AlphaUpperDash>()
+        .transpile::<AlphaUpperUnderscore>()
+        .transpile::<AlphaLower>()
+        .transpile::<AlphaLowerDot>()
+        .transpile::<AlphaLowerDash>()
+        .transpile::<AlphaLowerUnderscore>()
         .transpile::<Dec>()
         .transpile::<DecDot>()
-        .transpile::<HexDecCaps>()
-        .transpile::<HexDecSmall>()
+        .transpile::<Hex>()
+        .transpile::<HexUpper>()
+        .transpile::<HexLower>()
         .transpile::<AlphaNum>()
-        .transpile::<AlphaCapsNum>()
+        .transpile::<AlphaUpperNum>()
+        .transpile::<AlphaLowerNum>()
         .transpile::<AlphaNumDot>()
         .transpile::<AlphaNumDash>()
-        .transpile::<AlphaNumLodash>()
+        .transpile::<AlphaNumUnderscore>()
         .compile_symbols()
 }
 
@@ -519,18 +519,27 @@ mod test {
     }
 
     #[test]
-    fn rstring_utf8() {
+    fn confined_ascii_utf8() {
         let s = "Юникод";
         assert_eq!(
-            RString::<AlphaCaps, Alpha, 1, 8>::from_str(s).unwrap_err(),
-            InvalidRString::DisallowedFirst(s.to_owned(), 'Ю')
+            ConfinedAscii::<1, 16, AlphaUpper, Alpha>::from_str(s).unwrap_err(),
+            ConfinedAsciiError::Ascii(AsciiError {
+                pos: 0,
+                cause: InvalidAsciiChar::NonAsciiChar('Ю'),
+            })
         );
 
         let s = "Uникод";
         assert_eq!(
-            RString::<AlphaCaps, Alpha, 1, 8>::from_str(s).unwrap_err(),
-            InvalidRString::InvalidChar(s.to_owned(), 'н', 1)
+            ConfinedAscii::<1, 16, AlphaUpper, Alpha>::from_str(s).unwrap_err(),
+            ConfinedAsciiError::Ascii(AsciiError {
+                pos: 1,
+                cause: InvalidAsciiChar::NonAsciiChar('н'),
+            })
         );
+
+        let const_hex = crate::astr!("deadbeef", HexLower);
+        assert_eq!(const_hex.as_str(), "deadbeef");
     }
 
     #[test]
@@ -540,29 +549,58 @@ mod test {
         }
         assert!(AsciiPrintable::try_from(0x7F).is_err());
         assert!(AsciiPrintable::try_from(0x80).is_err());
-        assert!(RString::<AsciiPrintable>::try_from(&b"hello\n"[..]).is_err());
-        assert!(RString::<AsciiPrintable>::try_from(&b"\0"[..]).is_err());
+        assert!(TinyAscii::<AsciiPrintable>::try_from_bytes(b"hello\n").is_err());
+        assert!(TinyAscii::<AsciiPrintable>::try_from_bytes(b"\0").is_err());
 
         for b in b' '..=b'~' {
             let ch = AsciiPrintable::try_from(b).unwrap();
             let vname = VariantName::from_static(ch.variant_name());
             assert_eq!(AsciiPrintable::from_variant_name(&vname).unwrap(), ch);
-            let rs = RString::<AsciiPrintable, AsciiPrintable, 1, 4>::try_from(&[b][..]).unwrap();
+            let rs = ConfinedAscii::<1, 4, AsciiPrintable>::try_from_bytes(&[b]).unwrap();
             test_object_encoding_roundtrip::<_, 1024>(&rs).unwrap();
         }
     }
 
     #[test]
-    fn rstring_zero_min_len_and_debug() {
-        type OptIdent = RString<AlphaCaps, AlphaNum, 0, 8>;
+    fn confined_ascii_zero_min_len() {
+        type OptIdent = ConfinedAscii<0, 8, AlphaUpper, AlphaNum>;
         let empty = OptIdent::strict_dumb();
         assert!(empty.is_empty());
         test_object_encoding_roundtrip::<_, 1024>(&empty).unwrap();
 
-        let val = RString::<AlphaCaps, AlphaNum, 1, 8>::from("Ab1");
-        assert_eq!(format!("{val:?}"), "RString<AlphaCaps, AlphaNum[1..8]>(\"Ab1\")");
-        let same = RString::<AlphaNum, AlphaNum, 1, 8>::from("Ab1");
-        assert_eq!(format!("{same:?}"), "RString<AlphaNum[1..8]>(\"Ab1\")");
+        let val = ConfinedAscii::<1, 8, AlphaUpper, AlphaNum>::from_str("Ab1").unwrap();
+        test_object_encoding_roundtrip::<_, 1024>(&val).unwrap();
+        let same = ConfinedAscii::<1, 8, AlphaNum>::from_str("Ab1").unwrap();
+        test_object_encoding_roundtrip::<_, 1024>(&same).unwrap();
+
+        // Verify homogeneous vs heterogeneous ConfinedAscii transpilation layout
+        #[derive(Clone, Eq, PartialEq, Debug, StrictDumb, StrictType)]
+        #[strict_type(
+            lib = "TestAsciiLayout",
+            dumb = Self {
+                any_ascii: TinyAscii::new(),
+                homog_nonempty: ConfinedAscii::try_from_str("ff").unwrap(),
+                heterog: ConfinedAscii::try_from_str("A1").unwrap(),
+            },
+            crate
+        )]
+        struct AsciiHolder {
+            any_ascii: TinyAscii,
+            homog_nonempty: ConfinedAscii<1, 64, HexLower>,
+            heterog: ConfinedAscii<1, 64, AlphaUpper, AlphaNum>,
+        }
+
+        let std = std_stl();
+        let sym = LibBuilder::with("TestAsciiLayout", [std.to_dependency_types()])
+            .transpile::<AsciiHolder>()
+            .compile_symbols()
+            .unwrap();
+        let holder = sym.types().get(&tn!("AsciiHolder")).unwrap();
+        assert_eq!(
+            holder.to_string(),
+            "anyAscii [Std.Ascii ^ ..0xff]\n                       , homogNonempty [Std.HexLower \
+             ^ 1..0x40]\n                       , heterog Std.AlphaUpper, [Std.AlphaNum ^ ..0x3f]"
+        );
     }
 
     #[test]
@@ -572,36 +610,41 @@ mod test {
                 $(
                     <$ty as StrictSum>::strict_check_variants();
                     let dumb = <$ty>::strict_dumb();
-                    assert_eq!(dumb.to_string().as_bytes(), &[u8::from(dumb)]);
-                    let rs = RString::<$ty, $ty, 1, 4>::strict_dumb();
-                    test_object_encoding_roundtrip::<_, 1024>(&rs).unwrap();
+                    let raw = [u8::from(dumb)];
+                    assert_eq!(dumb.to_string().as_bytes(), &raw);
+                    let empty = ConfinedAscii::<0, 4, $ty, $ty>::strict_dumb();
+                    test_object_encoding_roundtrip::<_, 1024>(&empty).unwrap();
+                    let non_empty = ConfinedAscii::<1, 4, $ty, $ty>::try_from_bytes(&raw).unwrap();
+                    test_object_encoding_roundtrip::<_, 1024>(&non_empty).unwrap();
                 )+
             }};
         }
         check_charset!(
-            AsciiSym,
+            AsciiChar,
             AsciiPrintable,
-            AlphaCaps,
-            AlphaCapsDot,
-            AlphaCapsDash,
-            AlphaCapsLodash,
-            AlphaSmall,
-            AlphaSmallDot,
-            AlphaSmallDash,
-            AlphaSmallLodash,
+            AlphaUpper,
+            AlphaUpperDot,
+            AlphaUpperDash,
+            AlphaUpperUnderscore,
+            AlphaLower,
+            AlphaLowerDot,
+            AlphaLowerDash,
+            AlphaLowerUnderscore,
             Alpha,
             AlphaDot,
             AlphaDash,
-            AlphaLodash,
+            AlphaUnderscore,
             Dec,
             DecDot,
-            HexDecCaps,
-            HexDecSmall,
-            AlphaCapsNum,
+            Hex,
+            HexUpper,
+            HexLower,
+            AlphaUpperNum,
+            AlphaLowerNum,
             AlphaNum,
             AlphaNumDot,
             AlphaNumDash,
-            AlphaNumLodash,
+            AlphaNumUnderscore,
         );
     }
 

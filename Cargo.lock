@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "allocator-api2"
+version = "0.2.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+
+[[package]]
 name = "amplify"
 version = "4.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18,17 +24,28 @@ dependencies = [
 
 [[package]]
 name = "amplify"
-version = "5.0.0-beta.4"
+version = "5.0.0-beta.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a97cf7d6c880d0e2d6c44342b56554764b78b16468e49c52a9285bad6eb12a54"
+checksum = "0a815256d965afc128b2b5f8baf10cdaaeee25c6ffa0fd2ad9d22f9dd7bba7cd"
 dependencies = [
  "amplify_derive 5.0.0-beta.1",
  "amplify_io",
  "amplify_num 0.6.0-beta.1",
+ "amplify_str",
  "collections-traits",
  "confined",
  "confined_io",
  "serde",
+]
+
+[[package]]
+name = "amplify_ascii"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c05afcca064cea7feb0864712599d335c056f0d5ff8c0e7fed7d44122714492f"
+dependencies = [
+ "amplify_serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -77,6 +94,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ed6e6f82871ed9f8895b60b8f6e5262151b0b9c28e5bb1bf36555be0c61bb11"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "amplify_serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bcccfa433c52aa518e7eb9e3b56862df8ed4a38cff69ec0669366a4d6695e648"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "amplify_str"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4eb5cc9483d42e7a3f73f1fd7b09974289e63556ef31f5cdafcd7e4ea086c895"
+dependencies = [
+ "amplify_ascii",
+ "amplify_serde",
+ "amplify_stringly",
+ "serde_core",
+]
+
+[[package]]
+name = "amplify_stringly"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "367eae5f7a0e1856bd580f444301d7bd44ca6945684ee917f6560db657dc7911"
+dependencies = [
+ "amplify_serde",
 ]
 
 [[package]]
@@ -167,6 +214,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1628fb46dfa0b37568d12e5edd512553eccf6a22a78e8bde00bb4aed84d5bdbf"
 
 [[package]]
+name = "byteorder"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
+
+[[package]]
 name = "cc"
 version = "1.2.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,20 +263,24 @@ dependencies = [
 
 [[package]]
 name = "collections-traits"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d222177f17c425d3a28a551cfd676ba517927f47495aa3cc7c6df8609ae02e5"
+checksum = "0453466d5d5a91012dc077696c0b1ee66dbdc6be294e9a70b8a8727f43c3fefb"
 dependencies = [
- "ascii",
+ "allocator-api2",
+ "amplify_ascii",
+ "heapless",
  "indexmap",
 ]
 
 [[package]]
 name = "confined"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e216c8495552cacf3d37c35e8d9858596c5c81056a1f38b77460b5c3c3791538"
 dependencies = [
+ "amplify_ascii",
  "amplify_num 0.6.0-beta.1",
- "ascii",
  "collections-traits",
  "indexmap",
  "serde",
@@ -231,9 +288,9 @@ dependencies = [
 
 [[package]]
 name = "confined_io"
-version = "0.5.0-beta.3"
+version = "0.5.0-beta.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97fa5230a9fa2f0d5276297a4944b2b6490a5fd9b1b86e63f03cdc6bf63d9c9b"
+checksum = "f2a3a07841eb506aa2b28a67424a26788b2b052839639784b1e1fdd1996fb6d5"
 dependencies = [
  "amplify_io",
  "amplify_num 0.6.0-beta.1",
@@ -330,10 +387,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "hash32"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47d60b12902ba28e2730cd37e95b8c9223af2808df9e902d4df49588d1470606"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
+name = "heapless"
+version = "0.9.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
+dependencies = [
+ "hash32",
+ "stable_deref_trait",
+]
 
 [[package]]
 name = "heck"
@@ -536,10 +612,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
+name = "stable_deref_trait"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
 name = "strict_encoding"
 version = "3.0.0-beta.1"
 dependencies = [
- "amplify 5.0.0-beta.4",
+ "amplify 5.0.0-beta.5",
  "strict_encoding_derive",
 ]
 
@@ -557,7 +639,7 @@ dependencies = [
 name = "strict_encoding_test"
 version = "3.0.0-beta.1"
 dependencies = [
- "amplify 5.0.0-beta.4",
+ "amplify 5.0.0-beta.5",
  "strict_encoding",
 ]
 
@@ -565,7 +647,7 @@ dependencies = [
 name = "strict_types"
 version = "3.0.0-beta.1"
 dependencies = [
- "amplify 5.0.0-beta.4",
+ "amplify 5.0.0-beta.5",
  "ascii-armor",
  "baid64",
  "ciborium",
@@ -588,7 +670,7 @@ dependencies = [
 name = "strict_types_derive"
 version = "3.0.0-beta.1"
 dependencies = [
- "amplify 5.0.0-beta.4",
+ "amplify 5.0.0-beta.5",
  "amplify_syn 3.0.0-beta.1",
  "heck",
  "proc-macro2",

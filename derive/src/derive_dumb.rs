@@ -24,7 +24,7 @@
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use syn::{Error, Result};
 
-use crate::params::{DataInner, FieldAttr, ParsedFields, StrictDerive};
+use crate::params::{BoundMode, DataInner, FieldAttr, ParsedFields, StrictDerive};
 
 fn field_dumb_expr(attr: &FieldAttr, crate_name: &syn::Path) -> TokenStream2 {
     match (&attr.dumb, attr.skip) {
@@ -51,14 +51,14 @@ impl StrictDerive {
             }
         }
 
-        let body = if let Some(ref dumb_expr) = self.conf.dumb {
-            quote! {
+        let (mode, body) = if let Some(dumb_expr) = &self.conf.dumb {
+            (BoundMode::None, quote! {
                 fn strict_dumb() -> Self {
                     #dumb_expr
                 }
-            }
+            })
         } else {
-            match &self.inner {
+            let body = match &self.inner {
                 DataInner::Struct(ParsedFields::Unit) => quote! {
                     fn strict_dumb() -> Self {
                         Self
@@ -125,9 +125,10 @@ impl StrictDerive {
                     }
                 }
                 DataInner::Union | DataInner::Uninhabited => unreachable!(),
-            }
+            };
+            (BoundMode::Dumb, body)
         };
 
-        Ok(self.impl_trait(quote!(StrictDumb), body))
+        Ok(self.impl_trait(quote!(StrictDumb), mode, body))
     }
 }

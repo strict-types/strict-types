@@ -25,7 +25,9 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::ToTokens;
 use syn::{Error, Index, Path, Result};
 
-use crate::params::{DataInner, EnumKind, ParsedFields, ParsedVariant, StrictDerive, VariantTags};
+use crate::params::{
+    BoundMode, DataInner, EnumKind, ParsedFields, ParsedVariant, StrictDerive, VariantTags,
+};
 
 impl StrictDerive {
     pub fn derive_type(&self) -> Result<TokenStream2> {
@@ -35,8 +37,8 @@ impl StrictDerive {
         let type_name = &self.name;
         let lib_name = self.conf.lib.as_ref().expect("`lib` checked in StrictDerive::try_from");
 
-        let strict_name = match self.conf.rename {
-            Some(ref rename) => quote! {
+        let strict_name = match &self.conf.rename {
+            Some(rename) => quote! {
                 fn strict_name() -> ::core::option::Option<#trait_crate::TypeName> {
                     ::core::option::Option::Some(
                         const { #trait_crate::TypeName::from_static(#rename) }
@@ -48,11 +50,16 @@ impl StrictDerive {
 
         match &self.inner {
             DataInner::Struct(fields) => {
-                let impl_product = match fields {
-                    ParsedFields::Unit => TokenStream2::new(),
-                    ParsedFields::Named(_) | ParsedFields::Unnamed(_) => {
-                        self.impl_trait(quote!(StrictProduct), TokenStream2::new())
-                    }
+                let (type_mode, impl_product) = match fields {
+                    ParsedFields::Unit => (BoundMode::None, TokenStream2::new()),
+                    ParsedFields::Named(_) | ParsedFields::Unnamed(_) => (
+                        BoundMode::TypeStruct,
+                        self.impl_trait(
+                            quote!(StrictProduct),
+                            BoundMode::TypeStruct,
+                            TokenStream2::new(),
+                        ),
+                    ),
                 };
                 let (strict_build, impl_inner) = match fields {
                     ParsedFields::Unit => {
@@ -89,11 +96,12 @@ impl StrictDerive {
                                 })
                             }
                         };
-                        let struct_impl = self.impl_trait(quote!(StrictStruct), quote! {
-                            const ALL_FIELDS: &'static [&'static str] = &[
-                                #( #names ),*
-                            ];
-                        });
+                        let struct_impl =
+                            self.impl_trait(quote!(StrictStruct), BoundMode::TypeStruct, quote! {
+                                const ALL_FIELDS: &'static [&'static str] = &[
+                                    #( #names ),*
+                                ];
+                            });
                         (build_fn, struct_impl)
                     }
                     ParsedFields::Unnamed(unnamed_fields) => {
@@ -118,13 +126,14 @@ impl StrictDerive {
                                 })
                             }
                         };
-                        let tuple_impl = self.impl_trait(quote!(StrictTuple), quote! {
-                            const FIELD_COUNT: u8 = #field_count;
-                        });
+                        let tuple_impl =
+                            self.impl_trait(quote!(StrictTuple), BoundMode::TypeStruct, quote! {
+                                const FIELD_COUNT: u8 = #field_count;
+                            });
                         (build_fn, tuple_impl)
                     }
                 };
-                let impl_type = self.impl_trait(quote!(StrictType), quote! {
+                let impl_type = self.impl_trait(quote!(StrictType), type_mode, quote! {
                     const STRICT_LIB_NAME: &'static str = #lib_name;
 
                     #strict_name
@@ -195,8 +204,12 @@ impl StrictDerive {
                     TokenStream2::new()
                 };
 
+                let sum_mode = match kind {
+                    EnumKind::Primitive => BoundMode::None,
+                    EnumKind::Associated => BoundMode::TypeUnion,
+                };
                 let sum_body = derive_sum_body(variants, tags)?;
-                let impl_sum = self.impl_trait(quote!(StrictSum), sum_body);
+                let impl_sum = self.impl_trait(quote!(StrictSum), sum_mode, sum_body);
                 let (strict_build, impl_inner) = match kind {
                     EnumKind::Primitive => {
                         let build_fn = quote! {
@@ -207,14 +220,28 @@ impl StrictDerive {
                                 writer.write_enum(*self)
                             }
                         };
-                        (build_fn, self.impl_trait(quote!(StrictEnum), TokenStream2::new()))
+                        (
+                            build_fn,
+                            self.impl_trait(
+                                quote!(StrictEnum),
+                                BoundMode::None,
+                                TokenStream2::new(),
+                            ),
+                        )
                     }
                     EnumKind::Associated => {
                         let build_fn = derive_union_build(variants, trait_crate)?;
-                        (build_fn, self.impl_trait(quote!(StrictUnion), TokenStream2::new()))
+                        (
+                            build_fn,
+                            self.impl_trait(
+                                quote!(StrictUnion),
+                                BoundMode::TypeUnion,
+                                TokenStream2::new(),
+                            ),
+                        )
                     }
                 };
-                let impl_type = self.impl_trait(quote!(StrictType), quote! {
+                let impl_type = self.impl_trait(quote!(StrictType), sum_mode, quote! {
                     const STRICT_LIB_NAME: &'static str = #lib_name;
 
                     #strict_name
@@ -349,10 +376,7 @@ fn derive_union_build(variants: &[ParsedVariant], trait_crate: &Path) -> Result<
 
 fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<TokenStream2> {
     if variants.len() > 256 {
-        return Err(Error::new(
-            proc_macro2::Span::call_site(),
-            "enum cannot have more than 256 variants",
-        ));
+        return Err(Error::new(Span::call_site(), "enum cannot have more than 256 variants"));
     }
 
     let mut orders = Vec::with_capacity(variants.len());
@@ -362,13 +386,10 @@ fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<Toke
     for (index, variant) in variants.iter().enumerate() {
         let name = &variant.name;
         match &variant.fields {
-            ParsedFields::Named(f) if !f.is_empty() => {
+            ParsedFields::Unit => {}
+            ParsedFields::Named(_) | ParsedFields::Unnamed(_) => {
                 variant.fields.validate_field_count(name.span(), "enum variant")?;
             }
-            ParsedFields::Unnamed(f) if !f.is_empty() => {
-                variant.fields.validate_field_count(name.span(), "enum variant")?;
-            }
-            _ => {}
         }
         let rename = variant.attr.variant_name(name);
         let tag = match (tags, &variant.attr.tag) {

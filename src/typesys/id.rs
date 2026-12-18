@@ -21,9 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{self, Display, Formatter};
-use std::str::FromStr;
+use core::fmt::{self, Display, Formatter};
+use core::str::FromStr;
 
+use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 use amplify::Bytes32;
 use baid64::{Baid64ParseError, DisplayBaid64, FromBaid64Str};
 use sha2::{Digest, Sha256};
@@ -64,6 +65,8 @@ impl FromStr for TypeSysId {
 impl Display for TypeSysId {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result { self.fmt_baid64(f) }
 }
+impl_try_from_stringly_standard!(TypeSysId);
+impl_into_stringly_standard!(TypeSysId);
 
 impl SemCommit for TypeSystem {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {

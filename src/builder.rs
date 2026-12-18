@@ -31,16 +31,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::{NonZeroU128, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU8};
 
-use amplify::ascii::AsciiString;
+use amplify::ascii::{AsciiCharset, AsciiString};
 use amplify::confined::Confined;
 use amplify::num::{i1024, i256, i512, u1024, u24, u256, u40, u48, u512, u56};
 use amplify::{Array, Wrapper};
 
-use crate::stl::AsciiSym;
 use crate::{
-    FieldName, IoError, Primitive, RString, RestrictedCharSet, Sizing, StrictDumb, StrictEnum,
-    StrictProduct, StrictStruct, StrictSum, StrictTuple, StrictType, StrictUnion, TypeName,
-    Variant, VariantName,
+    FieldName, IoError, Primitive, Sizing, StrictDumb, StrictEnum, StrictProduct, StrictStruct,
+    StrictSum, StrictTuple, StrictType, StrictUnion, TypeName, Variant, VariantName,
 };
 
 pub const LIB_EMBEDDED: &str = "_";
@@ -97,7 +95,12 @@ pub trait TypedWrite: Sized {
 
     #[doc(hidden)]
     #[inline]
-    fn register_rstring(self, c: &impl StrictType, c1: &impl StrictType, sizing: Sizing) -> Self {
+    fn register_ascii(
+        self,
+        first: &impl StrictType,
+        rest: &impl StrictType,
+        sizing: Sizing,
+    ) -> Self {
         self
     }
 
@@ -317,10 +320,10 @@ impl<P: TypedParent> StructWriter<P> {
     #[inline]
     fn check_tuple_complete(&self) {
         assert_ne!(self.cursor, 0, "tuple does not have any fields written");
-        if let Some(count) = self.tuple_fields {
-            if count > 0 {
-                assert_eq!(self.cursor, count as usize, "not all fields were written for tuple");
-            }
+        if let Some(count) = self.tuple_fields
+            && count > 0
+        {
+            assert_eq!(self.cursor, count as usize, "not all fields were written for tuple");
         }
     }
 }
@@ -692,25 +695,12 @@ impl<const MIN_LEN: usize, const MAX_LEN: usize> StrictType for Confined<String,
     }
 }
 
-impl<const MIN_LEN: usize, const MAX_LEN: usize> StrictType
-    for Confined<AsciiString, MIN_LEN, MAX_LEN>
-{
-    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
-    fn strict_name() -> Option<TypeName> { None }
-
-    #[inline]
-    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
-        Ok(writer
-            .register_list(&AsciiSym::strict_dumb(), Sizing::new(MIN_LEN as u64, MAX_LEN as u64)))
-    }
-}
-
 impl<
-        C1: RestrictedCharSet + StrictType + StrictDumb,
-        C: RestrictedCharSet + StrictType + StrictDumb,
+        C: AsciiCharset + StrictType + StrictDumb,
+        Rest: AsciiCharset + StrictType + StrictDumb,
         const MIN_LEN: usize,
         const MAX_LEN: usize,
-    > StrictType for RString<C1, C, MIN_LEN, MAX_LEN>
+    > StrictType for Confined<AsciiString<C, Rest>, MIN_LEN, MAX_LEN>
 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
     fn strict_name() -> Option<TypeName> { None }
@@ -718,7 +708,7 @@ impl<
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
-        Ok(writer.register_rstring(&C::strict_dumb(), &C1::strict_dumb(), sizing))
+        Ok(writer.register_ascii(&C::strict_dumb(), &Rest::strict_dumb(), sizing))
     }
 }
 

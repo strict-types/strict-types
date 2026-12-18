@@ -74,6 +74,12 @@ pub mod value;
 pub mod stl;
 pub mod layout;
 
+pub use amplify::ascii::{
+    AsciiChar, AsciiCharset, AsciiError, AsciiPrintable, AsciiStr, AsciiString, FromAsciiError,
+    InvalidAsciiChar,
+};
+pub use amplify::astr;
+pub use amplify::confined::{ConfinedAscii, ConfinedAsciiError, NonEmptyAscii};
 pub use ast::{Cls, PrimitiveRef, SemId, Translate, Ty, TypeRef};
 pub use builder::{
     Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, StructWriter, TypedParent,
@@ -86,8 +92,7 @@ pub use strict_encoding::traits::{
     ReadRaw, StrictDecode, StrictDeserialize, StrictEncode, StrictSerialize, WriteRaw,
 };
 pub use strict_encoding::{
-    rstr, CharsetError, DecodeError, DecodeRawLe, DeserializeError, InvalidRString, IoError,
-    RString, RestrictedCharSet, SerializeError, StrictReader, StrictWriter,
+    DecodeError, DecodeRawLe, DeserializeError, IoError, SerializeError, StrictReader, StrictWriter,
 };
 pub use typelib::{
     CompileError, Dependency, LibBuilder, LibRef, SymbolRef, SymbolicLib, TranspileError,

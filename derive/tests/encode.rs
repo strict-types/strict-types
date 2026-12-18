@@ -86,42 +86,81 @@ fn all_four_derives_without_crate_or_strict_encoding_dep() -> common::Result {
 
     test_encoding_roundtrip::<_, 8>(&Mode::Safe, [2])?;
     let mut r = StrictReader::in_memory::<8>([9u8]);
-    assert!(matches!(Mode::strict_decode(&mut r), Err(DecodeError::EnumTagNotKnown(_, 9))));
+    assert_eq!(
+        Mode::strict_decode(&mut r),
+        Err(DecodeError::EnumTagNotKnown(String::from("Mode"), 9))
+    );
+
+    // Generic union with inferred bounds (no Strict* or Default trait on UnencodedMarker!)
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    struct UnencodedMarker;
+
+    #[derive(Clone, PartialEq, Eq, Debug, Default)]
+    struct SkippedOnly(u8);
 
     #[derive(Clone, PartialEq, Eq, Debug)]
     #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-    #[strict_type(lib = TEST_LIB, tags = custom)]
-    enum Envelope<T: StrictType + StrictDumb + StrictEncode + StrictDecode> {
+    #[strict_type(lib = TEST_LIB, rename = "WireEnvelope", tags = custom)]
+    enum Envelope<T, Marker, S> {
         #[strict_type(tag = 0x10, dumb)]
         Ping,
         #[strict_type(tag = 0x20)]
         Data {
             mode: Mode,
             payload: T,
+            marker: core::marker::PhantomData<Marker>,
             #[strict_type(skip)]
-            scratch: String,
+            scratch: Vec<T>,
+            #[strict_type(skip)]
+            skipped_default: S,
         },
     }
-    impl<T: StrictType + StrictDumb + StrictEncode + StrictDecode> StrictSerialize for Envelope<T> {}
-    impl<T: StrictType + StrictDumb + StrictEncode + StrictDecode> StrictDeserialize for Envelope<T> {}
+    impl<T: StrictEncode, Marker, S> StrictSerialize for Envelope<T, Marker, S> {}
+    impl<T: StrictDecode, Marker, S: Default> StrictDeserialize for Envelope<T, Marker, S> {}
 
-    test_encoding_roundtrip::<_, 16>(&Envelope::<u16>::Ping, [0x10])?;
-    let env = Envelope::Data {
+    assert_eq!(Envelope::<u16, UnencodedMarker, SkippedOnly>::strict_dumb(), Envelope::Ping);
+    test_encoding_roundtrip::<_, 16>(&Envelope::<u16, UnencodedMarker, SkippedOnly>::Ping, [0x10])?;
+    let env = Envelope::<u16, UnencodedMarker, SkippedOnly>::Data {
         mode: Mode::Fast,
         payload: 0x0304u16,
-        scratch: String::from("ignored"),
+        marker: core::marker::PhantomData,
+        scratch: vec![99],
+        skipped_default: SkippedOnly(7),
     };
     let raw = env.to_strict_serialized::<32>().unwrap();
     assert_eq!(raw.as_slice(), &[0x20, 1, 0x04, 0x03]);
-    assert_eq!(Envelope::<u16>::from_strict_serialized::<32>(raw).unwrap(), Envelope::Data {
-        mode: Mode::Fast,
-        payload: 0x0304,
-        scratch: String::new(),
-    });
-    assert!(matches!(
-        Envelope::<u16>::from_strict_serialized(small_vec![0x99]),
-        Err(DeserializeError::Decode(DecodeError::UnionTagNotKnown(_, 0x99)))
-    ));
+    assert_eq!(
+        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized::<32>(raw).unwrap(),
+        Envelope::Data {
+            mode: Mode::Fast,
+            payload: 0x0304,
+            marker: core::marker::PhantomData,
+            scratch: Vec::new(),
+            skipped_default: SkippedOnly(0),
+        }
+    );
+    assert_eq!(
+        Envelope::<u16, UnencodedMarker, SkippedOnly>::from_strict_serialized(small_vec![0x99]),
+        Err(DeserializeError::Decode(DecodeError::UnionTagNotKnown(
+            String::from("WireEnvelope"),
+            0x99,
+        )))
+    );
+
+    // Generic struct with inferred bounds across all four derives
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+    #[strict_type(lib = TEST_LIB)]
+    struct GenericRecord<A, Marker, Skipped> {
+        value: A,
+        phantom: core::marker::PhantomData<Marker>,
+        #[strict_type(skip)]
+        transient: Skipped,
+    }
+    let rec = GenericRecord::<u16, UnencodedMarker, SkippedOnly>::strict_dumb();
+    assert_eq!(rec.value, 0);
+    assert_eq!(rec.transient, SkippedOnly(0));
+    test_encoding_roundtrip::<_, 16>(&rec, [0x00, 0x00])?;
 
     // Also verify `strict_types::derive::{...}` path exports work identically
     #[derive(Clone, PartialEq, Eq, Debug)]

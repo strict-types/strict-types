@@ -195,7 +195,7 @@ fn symbolic_serialize_and_display_formatting() {
     let st_lib = strict_types_stl();
     let st_disp = format!("{st_lib}");
     assert!(st_disp.starts_with(&format!(
-        "typelib StrictTypes -- {}\n\nimport Std#delete-roman-hair\n\n",
+        "typelib StrictTypes -- {}\n\nimport Std#giraffe-robert-snake\n\n",
         st_lib.id()
     )));
     assert!(!st_disp.contains("@mnemonic("));

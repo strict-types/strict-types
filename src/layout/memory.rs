@@ -43,8 +43,8 @@ impl From<TypeTree<'_>> for MemoryLayout {
     }
 }
 
-impl<'a> From<&'a TypeTree<'_>> for MemoryLayout {
-    fn from(tree: &'a TypeTree) -> Self {
+impl From<&TypeTree<'_>> for MemoryLayout {
+    fn from(tree: &TypeTree) -> Self {
         let mut layout = MemoryLayout::new();
         layout.items.extend(tree).expect("type layout exceeds billions of fields");
         layout
@@ -52,9 +52,9 @@ impl<'a> From<&'a TypeTree<'_>> for MemoryLayout {
 }
 
 #[cfg(feature = "vesper")]
-impl std::fmt::Display for MemoryLayout {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.to_vesper().display(), f)
+impl core::fmt::Display for MemoryLayout {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.to_vesper().display(), f)
     }
 }
 

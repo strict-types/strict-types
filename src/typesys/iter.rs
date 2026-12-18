@@ -21,7 +21,7 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::mem::swap;
+use core::mem::{swap, take};
 
 use amplify::confined::{Confined, TinyVec};
 
@@ -76,9 +76,9 @@ where 'tree: 'sys
 }
 
 #[cfg(feature = "vesper")]
-impl std::fmt::Display for TypeTree<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.to_layout(), f)
+impl core::fmt::Display for TypeTree<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.to_layout(), f)
     }
 }
 
@@ -221,9 +221,8 @@ impl Iterator for TypeTreeIter<'_> {
                     ty: ty.clone(),
                     fqn: fqn.cloned(),
                     item,
-                    nested: Confined::from_checked(self.nested.clone()),
+                    nested: Confined::from_checked(take(&mut self.nested)),
                 };
-                self.nested = vec![];
                 return Some(info);
             }
         }
