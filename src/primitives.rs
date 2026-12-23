@@ -199,6 +199,10 @@ pub struct NumSize(NumSizeInner);
 
 impl NumSize {
     pub(super) const fn from_bytes(bytes: u16) -> Self {
+        assert!(
+            bytes > 0 && bytes <= 528,
+            "primitive byte size must be in 1..=528"
+        );
         NumSize(if bytes < 0x20 {
             NumSizeInner::Bytes(bytes as u8)
         } else {
@@ -361,7 +365,22 @@ mod test {
         assert_eq!(reserved_count, 64 - valid_floats.len());
 
         strict_encoding_test::test_object_encoding_roundtrip::<_, 16>(&Primitive::U256).unwrap();
+        assert_eq!(Primitive::unsigned(528).byte_size(), 528);
+        assert_eq!(
+            Primitive::from_code(Primitive::unsigned(528).into_code())
+                .info()
+                .ty,
+            crate::NumCls::Unsigned
+        );
     }
+
+    #[test]
+    #[should_panic(expected = "primitive byte size must be in 1..=528")]
+    fn zero_byte_size_panics() { let _ = Primitive::signed(0); }
+
+    #[test]
+    #[should_panic(expected = "primitive byte size must be in 1..=528")]
+    fn oversized_byte_size_panics() { let _ = Primitive::unsigned(544); }
 
     #[cfg(feature = "serde")]
     #[test]

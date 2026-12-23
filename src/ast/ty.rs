@@ -378,10 +378,12 @@ where Ref: Display
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
-#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+#[derive(StrictDumb, StrictType, StrictEncode)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!("dumb" => Ref::strict_dumb()), crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct NamedFields<Ref: TypeRef>(#[from] NonEmptyVec<Field<Ref>, { u8::MAX as usize }>);
+#[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
+pub struct NamedFields<Ref: TypeRef>(
+    #[from] pub(super) NonEmptyVec<Field<Ref>, { u8::MAX as usize }>,
+);
 
 impl<Ref: TypeRef> Wrapper for NamedFields<Ref> {
     type Inner = NonEmptyVec<Field<Ref>, { u8::MAX as usize }>;
@@ -522,8 +524,10 @@ where Ref: Display
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb" => Ref::strict_dumb()), crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct UnionVariants<Ref: TypeRef>(#[from] NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>);
+#[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
+pub struct UnionVariants<Ref: TypeRef>(
+    #[from] pub(super) NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>,
+);
 
 impl<Ref: TypeRef> Wrapper for UnionVariants<Ref> {
     type Inner = NonEmptyOrdMap<Variant, Ref, { u8::MAX as usize }>;
@@ -657,10 +661,10 @@ where Ref: Display
 
 #[derive(Wrapper, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[wrapper(Deref)]
-#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+#[derive(StrictDumb, StrictType, StrictEncode)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb"), crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
-pub struct EnumVariants(#[from] NonEmptyOrdSet<Variant, { u8::MAX as usize }>);
+#[cfg_attr(feature = "serde", derive(Serialize), serde(transparent))]
+pub struct EnumVariants(#[from] pub(super) NonEmptyOrdSet<Variant, { u8::MAX as usize }>);
 
 impl TryFrom<BTreeSet<Variant>> for EnumVariants {
     type Error = confined::Error;

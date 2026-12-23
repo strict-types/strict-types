@@ -21,11 +21,11 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
-use amplify::confined::{Confined, TinyOrdMap};
+use amplify::confined::{Confined, NonEmptyOrdSet, NonEmptyVec, TinyOrdMap};
 
-use crate::ast::{TypeRef, UnionVariants};
+use crate::ast::{EnumVariants, Field, NamedFields, TypeRef, UnionVariants};
 use crate::{
     DecodeError, IoError, ReadRaw, STRICT_TYPES_LIB, StrictDecode, StrictDumb, StrictEncode,
     StrictProduct, StrictTuple, StrictType, TypedWrite, Variant, VariantName, WriteRaw,
@@ -78,16 +78,158 @@ impl<Ref: TypeRef> StrictEncode for UnionVariants<Ref> {
 impl<Ref: TypeRef> StrictDecode for UnionVariants<Ref> {
     fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
         let map = TinyOrdMap::<u8, VariantInfo<Ref>>::strict_decode(reader)?;
+        let mut names = BTreeSet::new();
         let mut set = BTreeMap::new();
         for (tag, info) in map {
-            if set
-                .insert(Variant::named(tag, info.name), info.ty)
-                .is_some()
-            {
-                return Err(DecodeError::RepeatedMapValue);
+            if !names.insert(info.name.clone()) {
+                return Err(DecodeError::DataIntegrityError(
+                    "duplicate variant name in union",
+                ));
             }
+            set.insert(Variant::named(tag, info.name), info.ty);
         }
         let inner = Confined::try_from(set)?;
         Ok(UnionVariants::from(inner))
+    }
+}
+
+impl<Ref: TypeRef> StrictDecode for NamedFields<Ref> {
+    fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
+        let inner = NonEmptyVec::<Field<Ref>, { u8::MAX as usize }>::strict_decode(reader)?;
+        let mut names = BTreeSet::new();
+        for field in &inner {
+            if !names.insert(&field.name) {
+                return Err(DecodeError::DataIntegrityError(
+                    "duplicate field name in struct",
+                ));
+            }
+        }
+        Ok(NamedFields(inner))
+    }
+}
+
+impl StrictDecode for EnumVariants {
+    fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
+        let inner = NonEmptyOrdSet::<Variant, { u8::MAX as usize }>::strict_decode(reader)?;
+        let mut tags = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        for variant in &inner {
+            if !tags.insert(variant.tag) {
+                return Err(DecodeError::DataIntegrityError(
+                    "duplicate variant tag in enum",
+                ));
+            }
+            if !names.insert(&variant.name) {
+                return Err(DecodeError::DataIntegrityError(
+                    "duplicate variant name in enum",
+                ));
+            }
+        }
+        Ok(EnumVariants(inner))
+    }
+}
+
+#[cfg(feature = "serde")]
+mod _serde {
+    use amplify::confined::NonEmptyOrdMap;
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer};
+
+    use super::*;
+
+    impl<'de, Ref: TypeRef + Deserialize<'de>> Deserialize<'de> for NamedFields<Ref> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let inner = NonEmptyVec::<Field<Ref>, { u8::MAX as usize }>::deserialize(deserializer)?;
+            let mut names = BTreeSet::new();
+            for field in &inner {
+                if !names.insert(&field.name) {
+                    return Err(D::Error::custom("duplicate field name in struct"));
+                }
+            }
+            Ok(NamedFields(inner))
+        }
+    }
+
+    impl<'de> Deserialize<'de> for EnumVariants {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let inner = NonEmptyOrdSet::<Variant, { u8::MAX as usize }>::deserialize(deserializer)?;
+            let mut tags = BTreeSet::new();
+            let mut names = BTreeSet::new();
+            for variant in &inner {
+                if !tags.insert(variant.tag) {
+                    return Err(D::Error::custom("duplicate variant tag in enum"));
+                }
+                if !names.insert(&variant.name) {
+                    return Err(D::Error::custom("duplicate variant name in enum"));
+                }
+            }
+            Ok(EnumVariants(inner))
+        }
+    }
+
+    impl<'de, Ref: TypeRef + Deserialize<'de>> Deserialize<'de> for UnionVariants<Ref> {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let inner =
+                NonEmptyOrdMap::<Variant, Ref, { u8::MAX as usize }>::deserialize(deserializer)?;
+            let mut tags = BTreeSet::new();
+            let mut names = BTreeSet::new();
+            for variant in inner.keys() {
+                if !tags.insert(variant.tag) {
+                    return Err(D::Error::custom("duplicate variant tag in union"));
+                }
+                if !names.insert(&variant.name) {
+                    return Err(D::Error::custom("duplicate variant name in union"));
+                }
+            }
+            Ok(UnionVariants(inner))
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{MaxLen, SemId, StrictMaxLen};
+
+    #[test]
+    fn reject_duplicate_names_and_tags_on_decode() {
+        // Duplicate struct field names
+        let f1 = Field {
+            name: fname!("alpha"),
+            ty: SemId::unit(),
+        };
+        let raw_fields = NonEmptyVec::<Field<SemId>, 255>::try_from(vec![f1.clone(), f1]).unwrap();
+        let bytes = MaxLen::<1024>::to_serialized(&raw_fields).unwrap();
+        assert!(MaxLen::<1024>::from_serialized_slice::<NamedFields<SemId>>(&bytes).is_err());
+
+        // Duplicate enum variant tags with distinct names
+        let mut raw_enum = BTreeSet::new();
+        raw_enum.insert(Variant::named(0, vname!("first")));
+        raw_enum.insert(Variant::named(0, vname!("second")));
+        let raw_enum = NonEmptyOrdSet::<Variant, 255>::try_from(raw_enum).unwrap();
+        let bytes = MaxLen::<1024>::to_serialized(&raw_enum).unwrap();
+        assert!(MaxLen::<1024>::from_serialized_slice::<EnumVariants>(&bytes).is_err());
+
+        // Duplicate enum variant names with distinct tags
+        let mut raw_enum2 = BTreeSet::new();
+        raw_enum2.insert(Variant::named(0, vname!("same")));
+        raw_enum2.insert(Variant::named(1, vname!("same")));
+        let raw_enum2 = NonEmptyOrdSet::<Variant, 255>::try_from(raw_enum2).unwrap();
+        let bytes = MaxLen::<1024>::to_serialized(&raw_enum2).unwrap();
+        assert!(MaxLen::<1024>::from_serialized_slice::<EnumVariants>(&bytes).is_err());
+
+        // Duplicate union variant names across distinct tags
+        let mut raw_union = BTreeMap::new();
+        raw_union.insert(0u8, VariantInfo {
+            name: vname!("dup"),
+            ty: SemId::unit(),
+        });
+        raw_union.insert(1u8, VariantInfo {
+            name: vname!("dup"),
+            ty: SemId::unit(),
+        });
+        let raw_union = TinyOrdMap::try_from(raw_union).unwrap();
+        let bytes = MaxLen::<1024>::to_serialized(&raw_union).unwrap();
+        assert!(MaxLen::<1024>::from_serialized_slice::<UnionVariants<SemId>>(&bytes).is_err());
     }
 }
