@@ -26,11 +26,12 @@ use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
 use std::env;
 
-use amplify::confined::TinyVec;
+use amplify::confined::{ConfinedAsciiError, NonEmptyAscii, TinyVec};
 use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
 
+use crate::stl::AlphaNumDash;
 use crate::typelib::TypeLibId;
-use crate::{Ident, STRICT_TYPES_LIB, SemId, VariantName};
+use crate::{IDENT_MAX_LEN, STRICT_TYPES_LIB, SemId, VariantName};
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -253,27 +254,103 @@ pub fn parse_args() -> (StlFormat, Option<String>) {
     (format, dir)
 }
 
+#[derive(
+    Wrapper, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From
+)]
+#[wrapper(Deref, AsSlice)]
+#[display(inner)]
+#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+#[strict_type(
+    lib = STRICT_TYPES_LIB,
+    dumb = Self(NonEmptyAscii::try_from_str("alpha").unwrap()),
+    crate
+)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(transparent))]
+pub struct SemVerIdent(NonEmptyAscii<IDENT_MAX_LEN, AlphaNumDash, AlphaNumDash>);
+
+impl SemVerIdent {
+    pub fn as_str(&self) -> &str { self.0.as_str() }
+}
+
+impl FromStr for SemVerIdent {
+    type Err = ConfinedAsciiError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> { NonEmptyAscii::from_str(s).map(Self) }
+}
+
 #[derive(Clone, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { PreFragment::Digits(1) }, crate)]
 #[display(inner)]
 pub enum PreFragment {
     #[from]
-    Ident(Ident),
+    Ident(SemVerIdent),
     #[from]
     Digits(u128),
 }
 
-#[derive(Clone, Eq, PartialEq, Hash, Debug, Display)]
-#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
-#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { BuildFragment::Ident(Ident::from("alpha")) }, crate)]
-#[display(inner)]
-pub enum BuildFragment {
-    Ident(Ident),
-    Digits(Ident),
+impl PartialOrd for PreFragment {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
-// TODO: Manually implement Ord, PartialOrd
+impl Ord for PreFragment {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        // SemVer 2.0.0 §11.4.1: numeric identifiers always have lower precedence than non-numeric.
+        match (self, other) {
+            (PreFragment::Digits(a), PreFragment::Digits(b)) => a.cmp(b),
+            (PreFragment::Digits(_), PreFragment::Ident(_)) => Ordering::Less,
+            (PreFragment::Ident(_), PreFragment::Digits(_)) => Ordering::Greater,
+            (PreFragment::Ident(a), PreFragment::Ident(b)) => a.as_str().cmp(b.as_str()),
+        }
+    }
+}
+
+impl FromStr for PreFragment {
+    type Err = SemVerError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let ident = SemVerIdent::from_str(s)?;
+        if s.bytes().all(|b| b.is_ascii_digit()) {
+            if s.len() > 1 && s.starts_with('0') {
+                return Err(SemVerError::InvalidNumber(s.to_owned()));
+            }
+            let n = s
+                .parse::<u128>()
+                .map_err(|_| SemVerError::InvalidNumber(s.to_owned()))?;
+            return Ok(PreFragment::Digits(n));
+        }
+        Ok(PreFragment::Ident(ident))
+    }
+}
+
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
+#[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
+#[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { BuildFragment::Digits(1) }, crate)]
+#[display(inner)]
+pub enum BuildFragment {
+    #[from]
+    Ident(SemVerIdent),
+    #[from]
+    Digits(u128),
+}
+
+impl FromStr for BuildFragment {
+    type Err = ConfinedAsciiError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let ident = SemVerIdent::from_str(s)?;
+        if s.bytes().all(|b| b.is_ascii_digit())
+            && !(s.len() > 1 && s.starts_with('0'))
+            && let Ok(n) = s.parse::<u128>()
+        {
+            return Ok(BuildFragment::Digits(n));
+        }
+        Ok(BuildFragment::Ident(ident))
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
@@ -295,33 +372,144 @@ impl SemVer {
             build: empty!(),
         }
     }
+
+    /// Compares two versions according to SemVer 2.0.0 §11 precedence rules (ignoring build
+    /// metadata).
+    pub fn precedence_cmp(&self, other: &Self) -> Ordering {
+        match (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch)) {
+            Ordering::Equal => {}
+            ord => return ord,
+        }
+        match (self.pre.is_empty(), other.pre.is_empty()) {
+            (true, true) => Ordering::Equal,
+            // A normal version has higher precedence than a pre-release version.
+            (true, false) => Ordering::Greater,
+            (false, true) => Ordering::Less,
+            (false, false) => self.pre.as_slice().cmp(other.pre.as_slice()),
+        }
+    }
+}
+
+impl PartialOrd for SemVer {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for SemVer {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.precedence_cmp(other)
+            .then_with(|| self.build.as_slice().cmp(other.build.as_slice()))
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
+#[display(doc_comments)]
+pub enum SemVerError {
+    /// invalid SemVer version string `{0}`.
+    InvalidSyntax(String),
+
+    /// invalid SemVer numeric component `{0}`.
+    InvalidNumber(String),
+
+    #[from]
+    #[display(inner)]
+    InvalidFragment(ConfinedAsciiError),
+
+    /// SemVer contains more than 255 pre-release or build fragments.
+    TooManyFragments,
+}
+
+impl FromStr for SemVer {
+    type Err = SemVerError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (ver_pre, build_str) = match s.split_once('+') {
+            Some((lhs, rhs)) => {
+                if rhs.is_empty() {
+                    return Err(SemVerError::InvalidSyntax(s.to_owned()));
+                }
+                (lhs, Some(rhs))
+            }
+            None => (s, None),
+        };
+        let (core_str, pre_str) = match ver_pre.split_once('-') {
+            Some((lhs, rhs)) => {
+                if rhs.is_empty() {
+                    return Err(SemVerError::InvalidSyntax(s.to_owned()));
+                }
+                (lhs, Some(rhs))
+            }
+            None => (ver_pre, None),
+        };
+        let mut parts = core_str.split('.');
+        let parse_u16 = |part: Option<&str>| -> Result<u16, SemVerError> {
+            let p = part.ok_or_else(|| SemVerError::InvalidSyntax(s.to_owned()))?;
+            if p.is_empty() || (p.len() > 1 && p.starts_with('0')) {
+                return Err(SemVerError::InvalidNumber(p.to_owned()));
+            }
+            p.parse::<u16>()
+                .map_err(|_| SemVerError::InvalidNumber(p.to_owned()))
+        };
+        let major = parse_u16(parts.next())?;
+        let minor = parse_u16(parts.next())?;
+        let patch = parse_u16(parts.next())?;
+        if parts.next().is_some() {
+            return Err(SemVerError::InvalidSyntax(s.to_owned()));
+        }
+
+        let pre = match pre_str {
+            None => empty!(),
+            Some(pre_s) => {
+                let items = pre_s
+                    .split('.')
+                    .map(PreFragment::from_str)
+                    .collect::<Result<Vec<_>, _>>()?;
+                TinyVec::try_from(items).map_err(|_| SemVerError::TooManyFragments)?
+            }
+        };
+        let build = match build_str {
+            None => empty!(),
+            Some(build_s) => {
+                let items = build_s
+                    .split('.')
+                    .map(BuildFragment::from_str)
+                    .collect::<Result<Vec<_>, _>>()?;
+                TinyVec::try_from(items).map_err(|_| SemVerError::TooManyFragments)?
+            }
+        };
+
+        Ok(SemVer {
+            major,
+            minor,
+            patch,
+            pre,
+            build,
+        })
+    }
 }
 
 impl Display for SemVer {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
 
-        if !self.build.is_empty() {
+        if !self.pre.is_empty() {
             f.write_str("-")?;
-        }
-        let mut len = self.build.len();
-        for item in &self.build {
-            Display::fmt(item, f)?;
-            len -= 1;
-            if len > 0 {
-                f.write_str(".")?;
+            for (idx, item) in self.pre.iter().enumerate() {
+                if idx > 0 {
+                    f.write_str(".")?;
+                }
+                Display::fmt(item, f)?;
             }
         }
 
-        if !self.pre.is_empty() {
+        if !self.build.is_empty() {
             f.write_str("+")?;
-        }
-        let mut len = self.pre.len();
-        for item in &self.pre {
-            Display::fmt(item, f)?;
-            len -= 1;
-            if len > 0 {
-                f.write_str(".")?;
+            for (idx, item) in self.build.iter().enumerate() {
+                if idx > 0 {
+                    f.write_str(".")?;
+                }
+                Display::fmt(item, f)?;
             }
         }
         Ok(())
@@ -497,6 +685,40 @@ mod test {
     #[test]
     #[should_panic(expected = "Sizing min must be less than or equal to max")]
     fn sizing_invalid_bounds_panics() { let _ = Sizing::new(10, 5); }
+
+    #[test]
+    fn semver_format_parse_and_precedence() {
+        use core::cmp::Ordering;
+
+        use crate::SemVer;
+
+        let v: SemVer = "3.0.0-beta.2+20261223.001.sha-deadbeef".parse().unwrap();
+        assert_eq!(v.to_string(), "3.0.0-beta.2+20261223.001.sha-deadbeef");
+        test_object_encoding_roundtrip::<_, 1024>(&v).unwrap();
+
+        let alpha: SemVer = "1.0.0-alpha".parse().unwrap();
+        let alpha1: SemVer = "1.0.0-alpha.1".parse().unwrap();
+        let alpha_beta: SemVer = "1.0.0-alpha.beta".parse().unwrap();
+        let beta: SemVer = "1.0.0-beta".parse().unwrap();
+        let beta2: SemVer = "1.0.0-beta.2".parse().unwrap();
+        let beta11: SemVer = "1.0.0-beta.11".parse().unwrap();
+        let rc1: SemVer = "1.0.0-rc.1".parse().unwrap();
+        let rel: SemVer = "1.0.0".parse().unwrap();
+        let rel_b: SemVer = "1.0.0+build.1".parse().unwrap();
+        assert!(alpha < alpha1);
+        assert!(alpha1 < alpha_beta);
+        assert!(alpha_beta < beta);
+        assert!(beta < beta2);
+        assert!(beta2 < beta11);
+        assert!(beta11 < rc1);
+        assert!(rc1 < rel);
+        assert_eq!(rel.precedence_cmp(&rel_b), Ordering::Equal);
+
+        assert!("01.0.0".parse::<SemVer>().is_err());
+        assert!("1.0.0-01".parse::<SemVer>().is_err());
+        assert!("1.0.0-".parse::<SemVer>().is_err());
+        assert!("1.0.0+".parse::<SemVer>().is_err());
+    }
 
     #[cfg(feature = "serde")]
     #[test]

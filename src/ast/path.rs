@@ -106,27 +106,27 @@ impl<'ty, Ref: TypeRef> PathError<'ty, Ref> {
 impl<Ref: TypeRef> Ty<Ref> {
     pub fn at_path(&self, path: &Path) -> Result<&Self, PathError<'_, Ref>> {
         let mut ty = self;
-        let mut path = path.clone();
         let mut path_so_far = Path::new();
-        while let Some(step) = path.pop() {
-            let res = match (self, &step) {
+        for step in path {
+            let res = match (ty, step) {
                 (Ty::Struct(fields), Step::NamedField(name)) => fields.ty_by_name(name),
                 (Ty::Union(variants), Step::Variant(name)) => variants.ty_by_name(name),
-                (Ty::Struct(fields), Step::UnnamedField(tag)) => fields.ty_by_pos(*tag),
+                (Ty::Struct(fields), Step::UnnamedField(pos)) => fields.ty_by_pos(*pos),
+                (Ty::Tuple(fields), Step::UnnamedField(pos)) => fields.ty_by_pos(*pos),
                 (Ty::Union(variants), Step::UnnamedField(tag)) => variants.ty_by_tag(*tag),
-                (Ty::Array(ty, _), Step::Index) => Some(ty),
-                (Ty::List(ty, _), Step::List) => Some(ty),
-                (Ty::Set(ty, _), Step::Set) => Some(ty),
-                (Ty::Map(ty, _, _), Step::MapKey) => Some(ty),
-                (Ty::Map(_, ty, _), Step::MapValue) => Some(ty),
+                (Ty::Array(inner, _), Step::Index) => Some(inner),
+                (Ty::List(inner, _), Step::List) => Some(inner),
+                (Ty::Set(inner, _), Step::Set) => Some(inner),
+                (Ty::Map(key, _, _), Step::MapKey) => Some(key),
+                (Ty::Map(_, val, _), Step::MapValue) => Some(val),
                 (_, _) => None,
             };
             path_so_far
-                .push(step)
+                .push(step.clone())
                 .expect("confinement collection guarantees");
             ty = res
-                .and_then(|r| r.as_ty())
-                .ok_or_else(|| PathError::new(self, path_so_far.clone()))?
+                .and_then(TypeRef::as_ty)
+                .ok_or_else(|| PathError::new(self, path_so_far.clone()))?;
         }
         Ok(ty)
     }
@@ -143,5 +143,34 @@ impl<Ref: TypeRef> Ty<Ref> {
             Ty::List(_, _) | Ty::Set(_, _) => 1,
             Ty::Map(_, _, _) => 2,
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{Sizing, TranspileRef};
+
+    #[test]
+    fn multi_step_ast_path_traversal() {
+        // Outer struct -> field "payload" (Tuple(U16, [U32 ^ ..0xff])) -> .1 -> []
+        let inner_list: TranspileRef = Ty::<TranspileRef>::List(Ty::U32.into(), Sizing::U8).into();
+        let inner_tuple: TranspileRef =
+            Ty::<TranspileRef>::tuple(fields!(Ty::U16.into(), inner_list)).into();
+        let root = Ty::<TranspileRef>::struc(fields!("payload" => inner_tuple));
+
+        let mut path = Path::new();
+        path.push(Step::NamedField(fname!("payload"))).unwrap();
+        path.push(Step::UnnamedField(1)).unwrap();
+        path.push(Step::List).unwrap();
+
+        assert_eq!(root.at_path(&path).unwrap(), &Ty::U32);
+        assert_eq!(path.to_string(), ".payload.1[]");
+
+        let mut bad = Path::new();
+        bad.push(Step::NamedField(fname!("payload"))).unwrap();
+        bad.push(Step::UnnamedField(5)).unwrap();
+        let err = root.at_path(&bad).unwrap_err();
+        assert_eq!(err.path.to_string(), ".payload.5");
     }
 }

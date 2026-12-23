@@ -115,7 +115,8 @@ pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem}
 #[cfg(feature = "armor")]
 pub use util::strict_armor::{StrictArmor, StrictArmorError};
 pub use util::{
-    BuildFragment, PreFragment, SemVer, Sizing, StlFormat, UnknownFormat, Urn, Variant, parse_args,
+    BuildFragment, PreFragment, SemVer, SemVerError, SemVerIdent, Sizing, StlFormat, UnknownFormat,
+    Urn, Variant, parse_args,
 };
 pub use value::{KeyStep, Path, PathError, Step, StrictVal, decode, ston, typify};
 
