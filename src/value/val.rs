@@ -23,12 +23,14 @@
 
 //! Strict value core types.
 
-use core::fmt::Debug;
+use core::cmp::Ordering;
+use core::fmt::{self, Debug, Display, Formatter};
+use core::hash::{Hash, Hasher};
+use core::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128};
 
 use amplify::Wrapper;
 use amplify::hex::ToHex;
-// use amplify::num::apfloat::ieee;
-use amplify::num::{i1024, u24, u40, u48, u56, u1024};
+use amplify::num::{i256, i512, i1024, u24, u40, u48, u56, u256, u512, u1024};
 use indexmap::IndexMap;
 
 use crate::{FieldName, StrictEnum, VariantName};
@@ -170,8 +172,93 @@ macro_rules! svset {
 #[macro_export]
 macro_rules! svtable {
     ($val:expr) => {
-        $crate::StrictVal::table($val)
+        $crate::StrictVal::map($val)
     };
+}
+
+/// Error constructing a [`FiniteF64`] from a non-finite (`NaN` or `±∞`) floating-point value.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Display, Error)]
+#[display("non-finite floating-point value is not representable as a strict value")]
+pub struct NonFiniteFloatError;
+
+/// Finite IEEE-754 double-precision float with total ordering and canonical `-0.0 == +0.0`
+/// semantics.
+#[derive(Copy, Clone, Debug)]
+pub struct FiniteF64(f64);
+
+impl FiniteF64 {
+    #[inline]
+    pub fn try_new(val: f64) -> Result<Self, NonFiniteFloatError> {
+        if !val.is_finite() {
+            return Err(NonFiniteFloatError);
+        }
+        // Canonicalize -0.0 to +0.0 so Eq and Hash agree on zero.
+        Ok(Self(if val == 0.0 { 0.0 } else { val }))
+    }
+
+    #[inline]
+    pub const fn to_f64(self) -> f64 { self.0 }
+
+    #[inline]
+    pub const fn to_bits(self) -> u64 { self.0.to_bits() }
+}
+
+impl PartialEq for FiniteF64 {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.to_bits() == other.to_bits() }
+}
+impl Eq for FiniteF64 {}
+
+impl PartialOrd for FiniteF64 {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl Ord for FiniteF64 {
+    #[inline]
+    fn cmp(&self, other: &Self) -> Ordering { self.0.total_cmp(&other.0) }
+}
+
+impl Hash for FiniteF64 {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) { self.to_bits().hash(state) }
+}
+
+impl Display for FiniteF64 {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        if self.0.fract() == 0.0 {
+            write!(f, "{:.1}", self.0)
+        } else {
+            Display::fmt(&self.0, f)
+        }
+    }
+}
+
+impl TryFrom<f64> for FiniteF64 {
+    type Error = NonFiniteFloatError;
+    #[inline]
+    fn try_from(val: f64) -> Result<Self, Self::Error> { Self::try_new(val) }
+}
+
+impl TryFrom<f32> for FiniteF64 {
+    type Error = NonFiniteFloatError;
+    #[inline]
+    fn try_from(val: f32) -> Result<Self, Self::Error> { Self::try_new(f64::from(val)) }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for FiniteF64 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.0)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for FiniteF64 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let v = f64::deserialize(deserializer)?;
+        FiniteF64::try_new(v).map_err(serde::de::Error::custom)
+    }
 }
 
 #[derive(
@@ -193,12 +280,12 @@ pub enum StrictNum {
     #[from(u48)]
     #[from(u56)]
     #[from(u64)]
+    #[from(NonZeroU64)]
     Uint(u64),
 
-    // TODO: Do conversion of number types in to amplify_num
-    //#[from(u128)]
-    //#[from(u256)]
-    //#[from(u512)]
+    #[from(u128)]
+    #[from(u256)]
+    #[from(u512)]
     #[from]
     BigUint(u1024),
 
@@ -208,25 +295,43 @@ pub enum StrictNum {
     #[from(i64)]
     Int(i64),
 
-    // TODO: Do conversion of number types in to amplify_num
-    //#[from(i128)]
-    //#[from(i256)]
-    //#[from(i512)]
+    #[from(i128)]
+    #[from(i256)]
+    #[from(i512)]
     #[from]
     BigInt(i1024),
-    // TODO: Do conversion of number types in to amplify_num
-    /*
-    #[from(half::bf16)]
-    #[from(ieee::Half)]
-    #[from(ieee::Single)]
-    #[from(ieee::Double)]
-    #[from(ieee::Quad)]
-    #[from(ieee::Oct]
-    #[from(f32)]
-    #[from(f64)]
-    Float(ieee::Oct),
-    */
-    // TODO: Addnon-zero
+
+    #[from]
+    Float(FiniteF64),
+}
+
+impl From<NonZeroU8> for StrictNum {
+    #[inline]
+    fn from(v: NonZeroU8) -> Self { Self::Uint(u64::from(v.get())) }
+}
+impl From<NonZeroU16> for StrictNum {
+    #[inline]
+    fn from(v: NonZeroU16) -> Self { Self::Uint(u64::from(v.get())) }
+}
+impl From<NonZeroU32> for StrictNum {
+    #[inline]
+    fn from(v: NonZeroU32) -> Self { Self::Uint(u64::from(v.get())) }
+}
+impl From<NonZeroU128> for StrictNum {
+    #[inline]
+    fn from(v: NonZeroU128) -> Self { Self::BigUint(u1024::from(v.get())) }
+}
+
+impl TryFrom<f32> for StrictNum {
+    type Error = NonFiniteFloatError;
+    #[inline]
+    fn try_from(v: f32) -> Result<Self, Self::Error> { Ok(Self::Float(FiniteF64::try_from(v)?)) }
+}
+
+impl TryFrom<f64> for StrictNum {
+    type Error = NonFiniteFloatError;
+    #[inline]
+    fn try_from(v: f64) -> Result<Self, Self::Error> { Ok(Self::Float(FiniteF64::try_from(v)?)) }
 }
 
 // TODO: Do conversion of number types in to amplify_num
@@ -336,26 +441,25 @@ pub enum StrictVal {
     #[from(u48)]
     #[from(u56)]
     #[from(u64)]
-    //#[from(u128)]
-    //#[from(u256)]
-    //#[from(u512)]
-    //#[from(u1024)]
+    #[from(u128)]
+    #[from(u256)]
+    #[from(u512)]
+    #[from(u1024)]
+    #[from(NonZeroU8)]
+    #[from(NonZeroU16)]
+    #[from(NonZeroU32)]
+    #[from(NonZeroU64)]
+    #[from(NonZeroU128)]
     #[from(i8)]
     #[from(i16)]
     #[from(i32)]
     #[from(i64)]
-    //#[from(i128)]
-    //#[from(i256)]
-    //#[from(i512)]
-    //#[from(i1024)]
-    //#[from(f32)]
-    //#[from(f64)]
-    //#[from(half::bf16)]
-    //#[from(ieee::Half)]
-    //#[from(ieee::Single)]
-    //#[from(ieee::Double)]
-    //#[from(ieee::Quad)]
-    //#[from(ieee::Oct)]
+    #[from(i128)]
+    #[from(i256)]
+    #[from(i512)]
+    #[from(i1024)]
+    #[from(FiniteF64)]
+    #[from]
     Number(StrictNum),
 
     // Covers Unicode & ASCII strings and characters
@@ -452,7 +556,7 @@ impl StrictVal {
 
     pub fn unwrap_option(&self) -> Option<&StrictVal> {
         let StrictVal::Union(tag, content) = self.skip_wrapper() else {
-            panic!("StrictVal expected to be a number but holds non-numeric value `{self}`");
+            panic!("StrictVal expected to be an optional but holds non-union value `{self}`");
         };
         match tag {
             EnumTag::Name(name)
@@ -516,7 +620,7 @@ impl StrictVal {
 
     pub fn unwrap_struct(&self, field: &'static str) -> &StrictVal {
         let StrictVal::Struct(v) = self.skip_wrapper() else {
-            panic!("StrictVal expected to be a string but holds different value `{self}`");
+            panic!("StrictVal expected to be a struct but holds different value `{self}`");
         };
         v.get::<FieldName>(&fname!(field))
             .unwrap_or_else(|| panic!("StrictVal struct doesn't have field named {field}"))
@@ -549,7 +653,7 @@ impl StrictVal {
 
     pub fn unwrap_union(&self) -> (&EnumTag, &StrictVal) {
         let StrictVal::Union(tag, content) = self.skip_wrapper() else {
-            panic!("StrictVal expected to be an enum but holds different value `{self}`");
+            panic!("StrictVal expected to be a union but holds different value `{self}`");
         };
         (tag, content.as_ref())
     }
@@ -597,6 +701,8 @@ mod test {
         ston!(1, "some", "val");
         svlist!([1, 2, 3]);
         svlist!(["a", "b", "c"]);
+        let tbl = svtable!([("k", 42u8)]);
+        assert_eq!(tbl.unwrap_key("k"), &sv!(42u8));
         let strct = ston!(name "Some name", ticker "TICK", precision 8u8);
         assert_eq!(
             format!("{strct:?}"),

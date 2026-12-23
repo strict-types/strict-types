@@ -40,7 +40,8 @@ pub mod convert;
 mod encode;
 
 pub use path::{KeyStep, Path, PathError, Step};
-pub use val::{Blob, EnumTag, StrictNum, StrictVal};
+pub use ston::StonError;
+pub use val::{Blob, EnumTag, FiniteF64, NonFiniteFloatError, StrictNum, StrictVal};
 
 #[cfg(test)]
 mod test_helpers {

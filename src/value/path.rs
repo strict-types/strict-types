@@ -26,6 +26,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use amplify::confined::{SmallVec, TinyBlob, TinyString};
+use amplify::num::u1024;
 
 use crate::value::{EnumTag, StrictNum};
 use crate::{FieldName, STRICT_TYPES_LIB, StrictVal};
@@ -59,6 +60,16 @@ impl KeyStep {
             }
             (KeyStep::Number(num1), StrictVal::Number(StrictNum::Uint(num2)))
                 if *num1 == *num2 as u128 =>
+            {
+                true
+            }
+            (KeyStep::Number(num1), StrictVal::Number(StrictNum::BigUint(num2)))
+                if u1024::from(*num1) == *num2 =>
+            {
+                true
+            }
+            (KeyStep::Number(num1), StrictVal::Number(StrictNum::Int(num2)))
+                if *num2 >= 0 && *num1 == *num2 as u128 =>
             {
                 true
             }
@@ -173,33 +184,80 @@ impl StrictVal {
         &self,
         path: impl IntoIterator<Item = &'p Step>,
     ) -> Result<&StrictVal, PathError> {
-        let mut iter = path.into_iter();
-        match (self, iter.next()) {
-            (val, None) => Ok(val),
-            (StrictVal::Tuple(fields), Some(Step::UnnamedField(no)))
-                if *no as usize >= fields.len() =>
-            {
-                Err(PathError::FieldNoOutOfBounds(*no, fields.len()))
-            }
-            (StrictVal::Tuple(fields), Some(Step::UnnamedField(no))) => Ok(&fields[*no as usize]),
-            (StrictVal::Struct(fields), Some(Step::NamedField(name))) => fields
-                .get(name)
-                .ok_or(PathError::UnknownFieldName(name.clone())),
-            (StrictVal::List(items) | StrictVal::Set(items), Some(Step::Index(idx)))
-                if *idx as usize >= items.len() =>
-            {
-                Err(PathError::CollectionIndexOutOfBounds(*idx, items.len()))
-            }
-            (StrictVal::List(items) | StrictVal::Set(items), Some(Step::Index(idx))) => {
-                Ok(&items[*idx as usize])
-            }
-            (StrictVal::Map(items), Some(Step::Key(idx))) => items
-                .iter()
-                .find(|(key, _)| idx.has_match(key))
-                .map(|(_, val)| val)
-                .ok_or(PathError::UnknownKey(idx.clone())),
-
-            (_, Some(step)) => Err(PathError::TypeMismatch(step.clone(), self.clone())),
+        let mut cur = self;
+        for step in path {
+            cur = match (cur, step) {
+                (StrictVal::Tuple(fields), Step::UnnamedField(no))
+                    if *no as usize >= fields.len() =>
+                {
+                    return Err(PathError::FieldNoOutOfBounds(*no, fields.len()));
+                }
+                (StrictVal::Tuple(fields), Step::UnnamedField(no)) => &fields[*no as usize],
+                (StrictVal::Struct(fields), Step::NamedField(name)) => fields
+                    .get(name)
+                    .ok_or_else(|| PathError::UnknownFieldName(name.clone()))?,
+                (StrictVal::Struct(fields), Step::UnnamedField(no)) => fields
+                    .get_index(*no as usize)
+                    .map(|(_, v)| v)
+                    .ok_or(PathError::FieldNoOutOfBounds(*no, fields.len()))?,
+                (StrictVal::Union(EnumTag::Ord(tag), content), Step::UnnamedField(no))
+                    if tag == no =>
+                {
+                    content.as_ref()
+                }
+                (StrictVal::Union(EnumTag::Name(vname), content), Step::NamedField(name))
+                    if vname.as_str() == name.as_str() =>
+                {
+                    content.as_ref()
+                }
+                (StrictVal::List(items) | StrictVal::Set(items), Step::Index(idx))
+                    if *idx as usize >= items.len() =>
+                {
+                    return Err(PathError::CollectionIndexOutOfBounds(*idx, items.len()));
+                }
+                (StrictVal::List(items) | StrictVal::Set(items), Step::Index(idx)) => {
+                    &items[*idx as usize]
+                }
+                (StrictVal::Map(items), Step::Key(idx)) => items
+                    .iter()
+                    .find(|(key, _)| idx.has_match(key))
+                    .map(|(_, val)| val)
+                    .ok_or_else(|| PathError::UnknownKey(idx.clone()))?,
+                (val, step) => return Err(PathError::TypeMismatch(step.clone(), val.clone())),
+            };
         }
+        Ok(cur)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn multi_step_value_path_traversal() {
+        let nested = ston!(
+            outer StrictVal::tuple([
+                StrictVal::list([sv!(10u8), StrictVal::map([(7u64, "target")])]),
+                sv!("sibling")
+            ])
+        );
+
+        let mut path = Path::new();
+        path.push(Step::NamedField(fname!("outer"))).unwrap();
+        path.push(Step::UnnamedField(0)).unwrap();
+        path.push(Step::Index(1)).unwrap();
+        path.push(Step::Key(KeyStep::Number(7))).unwrap();
+
+        assert_eq!(nested.at_path(&path).unwrap(), &sv!("target"));
+        assert_eq!(path.to_string(), ".outer.0[1]{7}");
+
+        let mut oob = Path::new();
+        oob.push(Step::NamedField(fname!("outer"))).unwrap();
+        oob.push(Step::UnnamedField(9)).unwrap();
+        assert_eq!(
+            nested.at_path(&oob),
+            Err(PathError::FieldNoOutOfBounds(9, 2))
+        );
     }
 }
