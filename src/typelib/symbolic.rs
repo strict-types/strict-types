@@ -93,7 +93,7 @@ impl StrictDumb for SymbolicLib {
 #[cfg_attr(
     feature = "serde",
     derive(Serialize, Deserialize),
-    serde(rename = "camelCase")
+    serde(rename_all = "camelCase")
 )]
 pub struct SymbolRef {
     pub lib_name: LibName,

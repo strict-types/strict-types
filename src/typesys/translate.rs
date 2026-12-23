@@ -102,6 +102,19 @@ impl SystemBuilder {
 
     pub fn import(mut self, lib: TypeLib) -> Result<Self, Error> {
         let dependency = Dependency::from(&lib);
+        if let Some(present) = self
+            .imported_deps
+            .iter()
+            .find(|dep| dep.id == dependency.id || dep.name == dependency.name)
+        {
+            if present != &dependency {
+                return Err(Error::DuplicatedDependency {
+                    present: present.clone(),
+                    new: dependency,
+                });
+            }
+            return Ok(self);
+        }
         self.pending_deps.remove(&dependency);
         self.imported_deps.insert(dependency);
         self.pending_deps.extend(
@@ -233,6 +246,12 @@ impl Translate<SemId> for InlineRef2 {
 pub enum Error {
     /// required dependency `{0}` was not imported into the builder.
     AbsentImport(Dependency),
+
+    /// dependency `{new}` conflicts with already imported `{present}`.
+    DuplicatedDependency {
+        present: Dependency,
+        new: Dependency,
+    },
 
     /// type `{new}` is already exists in the type system as `{present}`.
     RepeatedType {

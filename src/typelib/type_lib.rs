@@ -21,10 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
-use std::hash::{Hash, Hasher};
 
 use amplify::confined::{NonEmptyOrdMap, TinyOrdSet};
 use baid64::DisplayBaid64;
@@ -228,29 +226,13 @@ impl Display for LibRef {
     }
 }
 
-#[derive(Clone, Eq, Debug)]
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Dependency {
     pub id: TypeLibId,
     pub name: LibName,
-}
-
-impl Hash for Dependency {
-    fn hash<H: Hasher>(&self, state: &mut H) { self.id.hash(state) }
-}
-
-impl PartialEq for Dependency {
-    fn eq(&self, other: &Self) -> bool { self.id == other.id || self.name == other.name }
-}
-
-impl PartialOrd for Dependency {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
-impl Ord for Dependency {
-    fn cmp(&self, other: &Self) -> Ordering { self.id.cmp(&other.id) }
 }
 
 impl Dependency {
@@ -316,7 +298,11 @@ impl TypeLib {
     }
 
     pub fn import(&mut self, dependency: Dependency) -> Result<(), CompileError> {
-        if self.dependencies.contains(&dependency) {
+        if self
+            .dependencies
+            .iter()
+            .any(|dep| dep.id == dependency.id || dep.name == dependency.name)
+        {
             return Err(CompileError::DuplicatedDependency(dependency));
         }
         self.dependencies
@@ -336,4 +322,99 @@ impl TypeLib {
     }
 
     // TODO: Check that all dependencies are used
+}
+
+#[cfg(test)]
+mod test {
+    use std::collections::{BTreeSet, HashSet};
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    use super::*;
+    use crate::stl::std_stl;
+
+    fn hash_of(dep: &Dependency) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        dep.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn dependency_eq_ord_hash_consistency_and_import_conflict() {
+        let id1 = TypeLibId::from_byte_array([1u8; 32]);
+        let id2 = TypeLibId::from_byte_array([2u8; 32]);
+        let d_a1 = Dependency::with(id1, libname!("Alpha"));
+        let d_a2 = Dependency::with(id2, libname!("Alpha"));
+        let d_b2 = Dependency::with(id2, libname!("Beta"));
+
+        // Transitivity: d_a1 != d_a2 and d_a2 != d_b2 (previously both were `==` while d_a1 !=
+        // d_b2)
+        assert_ne!(d_a1, d_a2);
+        assert_ne!(d_a2, d_b2);
+        assert_ne!(d_a1, d_b2);
+        assert_eq!(d_a1, d_a1.clone());
+        assert_eq!(hash_of(&d_a1), hash_of(&d_a1.clone()));
+        assert_eq!(d_a1.cmp(&d_a1.clone()), std::cmp::Ordering::Equal);
+        assert_ne!(d_a1.cmp(&d_a2), std::cmp::Ordering::Equal);
+        assert_ne!(d_a2.cmp(&d_b2), std::cmp::Ordering::Equal);
+
+        let mut bset = BTreeSet::new();
+        assert!(bset.insert(d_a1.clone()));
+        assert!(bset.insert(d_a2.clone()));
+        assert!(bset.insert(d_b2.clone()));
+        assert_eq!(bset.len(), 3);
+
+        let mut hset = HashSet::new();
+        assert!(hset.insert(d_a1.clone()));
+        assert!(hset.insert(d_a2.clone()));
+        assert!(hset.insert(d_b2.clone()));
+        assert_eq!(hset.len(), 3);
+
+        // TypeLib::import rejects duplicate dependency ID and duplicate dependency LibName
+        let mut lib = std_stl();
+        lib.import(d_a1.clone()).unwrap();
+        assert!(matches!(
+            lib.import(d_a1),
+            Err(CompileError::DuplicatedDependency(_))
+        ));
+        assert!(matches!(
+            lib.import(d_a2),
+            Err(CompileError::DuplicatedDependency(_))
+        ));
+        assert!(matches!(
+            lib.import(Dependency::with(id1, libname!("Gamma"))),
+            Err(CompileError::DuplicatedDependency(_))
+        ));
+
+        // SystemBuilder::import is idempotent for identical lib and rejects conflicting LibName
+        let std = std_stl();
+        let builder = crate::SystemBuilder::new()
+            .import(std.clone())
+            .unwrap()
+            .import(std)
+            .unwrap();
+        let mut modified_std = std_stl();
+        modified_std.import(d_b2).unwrap();
+        assert!(matches!(
+            builder.import(modified_std),
+            Err(crate::typesys::Error::DuplicatedDependency { .. })
+        ));
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn symbol_ref_serde_camel_case() {
+        let sym = crate::SymbolRef::with(
+            libname!("Std"),
+            tn!("Bool"),
+            TypeLibId::from_byte_array([3u8; 32]),
+            SemId::unit(),
+        );
+        let json = serde_json::to_string(&sym).unwrap();
+        assert!(json.contains("\"libName\""));
+        assert!(json.contains("\"tyName\""));
+        assert!(json.contains("\"libId\""));
+        assert!(json.contains("\"semId\""));
+        let roundtrip: crate::SymbolRef = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, sym);
+    }
 }
