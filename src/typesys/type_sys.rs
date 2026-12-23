@@ -137,6 +137,25 @@ impl TypeSystem {
 
     pub fn get(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.0.get(&sem_id) }
 
+    pub fn validate(&self) -> Result<(), Vec<super::Error>> {
+        let mut errors = Vec::new();
+        for (sem_id, ty) in &self.0 {
+            for (inner_id, _) in ty.type_refs() {
+                if !self.0.contains_key(inner_id) {
+                    errors.push(super::Error::InnerTypeAbsent {
+                        unknown: *inner_id,
+                        known: *sem_id,
+                    });
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
     pub fn extend(&mut self, other: Self) -> Result<(), confined::Error> { self.0.extend(other.0) }
 
     pub fn extract(&self, ids: impl IntoIterator<Item = SemId>) -> Result<Self, UnknownType> {

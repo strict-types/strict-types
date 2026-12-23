@@ -142,7 +142,7 @@ impl SystemBuilder {
 
         for (sem_id, info) in &self.types {
             for (inner_id, _) in info.ty.type_refs() {
-                if !self.types.contains_key(sem_id) {
+                if !self.types.contains_key(inner_id) {
                     errors.push(Error::InnerTypeAbsent {
                         unknown: *inner_id,
                         known: *sem_id,
@@ -272,4 +272,53 @@ pub enum Error {
 
     /// Too deeply nested types.
     TooDeep,
+}
+
+#[cfg(test)]
+mod test {
+    use amplify::confined::{NonEmptyOrdMap, TinyOrdSet};
+
+    use super::*;
+    use crate::TypeSystem;
+
+    #[test]
+    fn finalize_and_validate_detect_absent_inner_type() {
+        let missing_id = SemId::from_byte_array([0xAA; 32]);
+        let broken_lib = TypeLib {
+            name: libname!("BrokenSysLib"),
+            dependencies: TinyOrdSet::new(),
+            extern_types: default!(),
+            types: NonEmptyOrdMap::with_key_value(
+                tn!("Holder"),
+                Ty::tuple(fields!(LibRef::Named(missing_id))),
+            ),
+        };
+        let holder_id = broken_lib
+            .types
+            .get(&tn!("Holder"))
+            .unwrap()
+            .sem_id_named(&tn!("Holder"));
+
+        let errs = SystemBuilder::new()
+            .import(broken_lib)
+            .unwrap()
+            .finalize()
+            .unwrap_err();
+        assert_eq!(errs, vec![Error::InnerTypeAbsent {
+            unknown: missing_id,
+            known: holder_id,
+        }]);
+
+        let mut raw_sys = TypeSystem::new();
+        raw_sys
+            .insert_unchecked(holder_id, Ty::tuple(fields!(missing_id)))
+            .unwrap();
+        assert_eq!(
+            raw_sys.validate(),
+            Err(vec![Error::InnerTypeAbsent {
+                unknown: missing_id,
+                known: holder_id,
+            }])
+        );
+    }
 }

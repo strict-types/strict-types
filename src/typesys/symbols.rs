@@ -182,6 +182,32 @@ impl SymbolicSys {
     }
 
     pub fn into_type_system(self) -> TypeSystem { self.types }
+
+    pub fn validate(&self) -> Result<(), Vec<translate::Error>> {
+        let mut errors = match self.types.validate() {
+            Ok(()) => Vec::new(),
+            Err(errs) => errs,
+        };
+        let mut seen_fqns = BTreeMap::<&TypeFqn, &TypeSymbol>::new();
+        for sym in &self.symbols.symbols {
+            if !self.types.contains_key(&sym.id) {
+                errors.push(translate::Error::UnknownType(sym.id));
+            }
+            if let Some(fqn) = &sym.fqn
+                && let Some(present) = seen_fqns.insert(fqn, sym)
+            {
+                errors.push(translate::Error::RepeatedType {
+                    new: sym.clone(),
+                    present: (*present).clone(),
+                });
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
 }
 
 impl Display for SymbolicSys {
