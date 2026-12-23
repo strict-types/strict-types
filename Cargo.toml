@@ -70,19 +70,14 @@ ascii-armor = { version = "0.9.0", default-features = false, features = ["base85
 baid64 = "0.4.2"
 strict_encoding = { workspace = true, features = ["alloc", "derive"] }
 strict_types_derive = { version = "3.0.0-beta.1", path = "derive" }
-indexmap = { version = "2.6.0", default-features = false }
 sha2 = { version = "0.10.8", default-features = false }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
-serde_json = { version = "1.0", default-features = false, features = ["alloc"], optional = true }
-serde_yaml = { version = "0.9", optional = true }
-toml = { version = "0.8.19", optional = true }
 
 [dev-dependencies]
 ciborium = "0.2.2"
 serde_json = "1.0"
 serde_yaml = "0.9"
 strict_encoding_test = { workspace = true }
-toml = "0.8.19"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
@@ -93,14 +88,12 @@ wasm-bindgen-test = "0.3"
 
 [features]
 default = ["std"]
-all = ["std", "vesper", "armor", "stl", "serde", "json", "yaml", "toml", "heapless"]
+all = ["std", "vesper", "armor", "stl", "serde", "heapless"]
 std = [
     "amplify/std",
     "strict_encoding/std",
-    "indexmap/std",
     "sha2/std",
     "serde?/std",
-    "serde_json?/std",
 ]
 heapless = ["amplify/heapless", "strict_encoding/heapless"]
 armor = ["dep:ascii-armor"]
@@ -109,11 +102,7 @@ stl = ["std", "armor", "vesper"]
 serde = [
     "dep:serde",
     "amplify/serde",
-    "indexmap/serde",
 ]
-json = ["serde", "dep:serde_json"]
-yaml = ["serde", "dep:serde_yaml"]
-toml = ["serde", "dep:toml"]
 
 [package.metadata.docs.rs]
 all-features = true

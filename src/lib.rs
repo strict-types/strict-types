@@ -76,7 +76,6 @@ mod util;
 pub mod ast;
 pub mod typelib;
 pub mod typesys;
-pub mod value;
 pub mod stl;
 pub mod layout;
 
@@ -90,7 +89,7 @@ pub use amplify::astr;
 pub use amplify::confined::{ConfinedAscii, ConfinedAsciiError, NonEmptyAscii};
 #[cfg(feature = "heapless")]
 pub use amplify::confined::{ConfinedHeaplessAscii, NonEmptyHeaplessAscii, heapless};
-pub use ast::{Cls, PrimitiveRef, SemId, Translate, Ty, TypeRef};
+pub use ast::{Cls, Path, PathError, PrimitiveRef, SemId, Step, Translate, Ty, TypeRef};
 pub use builder::{
     Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, LIB_EMBEDDED, LIB_NAME_STD,
     STRICT_TYPES_LIB, StructWriter, TypedParent, TypedWrite, UnionWriter, WriteEnum, WriteStruct,
@@ -114,7 +113,7 @@ pub use types::{
     StrictUnion, TypeClass, TypeInfo, TypeNameBuilder, VariantError, sanitize_type_ident,
     type_name,
 };
-pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem};
+pub use typesys::{SymbolicSys, SystemBuilder, TypeSpec, TypeSymbol, TypeSysId, TypeSystem};
 #[cfg(feature = "std")]
 pub use util::parse_args;
 #[cfg(feature = "armor")]
@@ -123,7 +122,6 @@ pub use util::{
     BuildFragment, PreFragment, SemVer, SemVerError, SemVerIdent, Sizing, StlFormat, UnknownFormat,
     Urn, Variant,
 };
-pub use value::{KeyStep, Path, PathError, Step, StrictVal, decode, ston, typify};
 
 pub trait CommitConsume {
     fn commit_consume(&mut self, data: impl AsRef<[u8]>);

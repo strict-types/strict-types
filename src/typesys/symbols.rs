@@ -30,8 +30,7 @@ use core::ops::Index;
 
 use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 
-use crate::typesys::{SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree, translate};
-use crate::typify::TypeSpec;
+use crate::typesys::{SymTy, TypeFqn, TypeSpec, TypeSymbol, TypeSysId, TypeTree, translate};
 use crate::{
     DecodeError, Dependency, ReadRaw, STRICT_TYPES_LIB, SemId, StrictDecode, Translate, Ty,
     TypeSystem,

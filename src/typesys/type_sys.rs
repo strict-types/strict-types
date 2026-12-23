@@ -72,6 +72,19 @@ impl From<&'static str> for TypeFqn {
     }
 }
 
+/// Type identifier specifying either a [`SemId`] commitment or a symbolic [`TypeFqn`]
+/// (`LibName.TypeName`).
+#[derive(Clone, Eq, PartialEq, Hash, Debug, From, Display)]
+#[display(inner)]
+pub enum TypeSpec {
+    #[from]
+    SemId(SemId),
+
+    #[from]
+    #[from(&'static str)]
+    Fqn(TypeFqn),
+}
+
 /// Type coupled with symbolic information.
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
@@ -137,6 +150,9 @@ impl TypeSystem {
     }
 
     pub fn get(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.0.get(&sem_id) }
+
+    #[inline]
+    pub fn find(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.get(sem_id) }
 
     pub fn validate(&self) -> Result<(), Vec<super::Error>> {
         let mut errors = Vec::new();
