@@ -43,5 +43,6 @@ pub use type_lib::{
     Dependency, ExternRef, InlineRef, InlineRef1, InlineRef2, LibRef, LibSubref, TypeLib,
 };
 
+#[cfg(feature = "std")]
 #[deprecated(since = "1.3.0", note = "import from the crate root")]
 pub use super::parse_args;

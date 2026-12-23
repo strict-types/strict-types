@@ -207,7 +207,7 @@ impl NumSize {
             NumSizeInner::Bytes(bytes as u8)
         } else {
             assert!(
-                bytes.is_multiple_of(16),
+                bytes % 16 == 0,
                 "primitive byte size >= 32 must be a multiple of 16"
             );
             NumSizeInner::Factored((bytes / 16 - 2) as u8)
@@ -277,6 +277,8 @@ impl NumCls {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::ToString as _;
+
     use crate::Primitive;
 
     #[test]

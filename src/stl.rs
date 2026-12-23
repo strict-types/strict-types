@@ -509,6 +509,7 @@ pub fn strict_types_stl() -> TypeLib {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::ToString as _;
     use core::str::FromStr;
 
     use strict_encoding_test::test_object_encoding_roundtrip;

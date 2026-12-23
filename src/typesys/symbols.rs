@@ -23,9 +23,10 @@
 
 #![allow(rustdoc::private_intra_doc_links)]
 
-use std::collections::BTreeMap;
-use std::fmt::{self, Display, Formatter};
-use std::ops::Index;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use core::fmt::{self, Display, Formatter};
+use core::ops::Index;
 
 use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 

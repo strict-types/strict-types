@@ -23,14 +23,17 @@
 
 //! Strict type object notation (STON): JSON-like text serialization for strict types.
 
+use alloc::borrow::ToOwned;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt::{self, Display, Formatter, Write as _};
 use core::str::FromStr;
-use std::fmt::{self, Display, Formatter, Write as _};
 
 use amplify::hex::{FromHex, ToHex};
 use amplify::num::{i1024, u1024};
-use indexmap::IndexMap;
 
 use super::StrictVal;
+use crate::value::val::StructMap;
 use crate::value::{Blob, EnumTag, FiniteF64, StrictNum};
 use crate::{FieldName, VariantName};
 
@@ -244,7 +247,7 @@ impl<'a> StonParser<'a> {
         self.skip_ws();
         // Check if this is a struct (`fieldName value, ...`)
         if let Some(first_field) = self.try_parse_struct_field()? {
-            let mut map = IndexMap::new();
+            let mut map = StructMap::default();
             map.insert(first_field.0, first_field.1);
             loop {
                 self.skip_ws();
@@ -630,7 +633,7 @@ impl FromStr for StrictVal {
 
 #[cfg(test)]
 mod test {
-    //use super::*;
+    use alloc::string::ToString as _;
 
     #[test]
     fn simple() {

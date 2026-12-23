@@ -21,8 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::HashSet;
-use std::fmt::{self, Display, Formatter};
+use alloc::collections::BTreeSet;
+use core::fmt::{self, Display, Formatter};
 
 use amplify::confined::{NonEmptyOrdMap, TinyOrdSet};
 use baid64::DisplayBaid64;
@@ -288,7 +288,7 @@ impl StrictDumb for TypeLib {
 impl TypeLib {
     pub fn to_dependency(&self) -> Dependency { Dependency::with(self.id(), self.name.clone()) }
 
-    pub fn to_dependency_types(&self) -> (Dependency, HashSet<SemId>) {
+    pub fn to_dependency_types(&self) -> (Dependency, BTreeSet<SemId>) {
         let dependency = Dependency::with(self.id(), self.name.clone());
         let types = self
             .types
@@ -327,14 +327,27 @@ impl TypeLib {
 
 #[cfg(test)]
 mod test {
-    use std::collections::{BTreeSet, HashSet};
-    use std::hash::{DefaultHasher, Hash, Hasher};
+    use alloc::collections::BTreeSet;
+    use core::cmp::Ordering;
+    use core::hash::{Hash, Hasher};
 
     use super::*;
     use crate::stl::std_stl;
 
+    #[derive(Default)]
+    struct TestHasher(u64);
+
+    impl Hasher for TestHasher {
+        fn finish(&self) -> u64 { self.0 }
+        fn write(&mut self, bytes: &[u8]) {
+            for &b in bytes {
+                self.0 = self.0.wrapping_mul(0x0100_0000_01b3) ^ u64::from(b);
+            }
+        }
+    }
+
     fn hash_of(dep: &Dependency) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = TestHasher(0xcbf2_9ce4_8422_2325);
         dep.hash(&mut hasher);
         hasher.finish()
     }
@@ -354,9 +367,9 @@ mod test {
         assert_ne!(d_a1, d_b2);
         assert_eq!(d_a1, d_a1.clone());
         assert_eq!(hash_of(&d_a1), hash_of(&d_a1.clone()));
-        assert_eq!(d_a1.cmp(&d_a1.clone()), std::cmp::Ordering::Equal);
-        assert_ne!(d_a1.cmp(&d_a2), std::cmp::Ordering::Equal);
-        assert_ne!(d_a2.cmp(&d_b2), std::cmp::Ordering::Equal);
+        assert_eq!(d_a1.cmp(&d_a1.clone()), Ordering::Equal);
+        assert_ne!(d_a1.cmp(&d_a2), Ordering::Equal);
+        assert_ne!(d_a2.cmp(&d_b2), Ordering::Equal);
 
         let mut bset = BTreeSet::new();
         assert!(bset.insert(d_a1.clone()));
@@ -364,11 +377,8 @@ mod test {
         assert!(bset.insert(d_b2.clone()));
         assert_eq!(bset.len(), 3);
 
-        let mut hset = HashSet::new();
-        assert!(hset.insert(d_a1.clone()));
-        assert!(hset.insert(d_a2.clone()));
-        assert!(hset.insert(d_b2.clone()));
-        assert_eq!(hset.len(), 3);
+        assert_ne!(hash_of(&d_a1), hash_of(&d_a2));
+        assert_ne!(hash_of(&d_a2), hash_of(&d_b2));
 
         // TypeLib::import rejects duplicate dependency ID and duplicate dependency LibName
         let mut lib = std_stl();

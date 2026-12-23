@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [ armor, vesper, stl, serde, heapless, all ]
+        feature: [ std, armor, vesper, stl, serde, json, yaml, toml, heapless, all ]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [ nightly, beta, stable, 1.100.0 ]
+        toolchain: [ nightly, beta, stable, 1.85.0 ]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

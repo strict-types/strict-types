@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
 use std::io;
 
 use amplify::confined::{Confined, ConfinedBlob};
@@ -32,6 +35,50 @@ use crate::{
     IoError, MaxLen, Primitive, SemId, SerializeError, Sizing, StrictEncode, StrictSerialize,
     StrictType, StrictVal, Ty, TypeName, TypeRef, TypeSystem, TypedWrite, WriteRaw,
 };
+
+trait ByteSink {
+    type Error;
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Self::Error>;
+    fn invalid_data(msg: String) -> Self::Error;
+    fn unsupported(msg: String) -> Self::Error;
+}
+
+#[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
+#[display(inner)]
+struct ValueEncodeError(String);
+
+impl ByteSink for Vec<u8> {
+    type Error = SerializeError;
+
+    #[inline]
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    #[inline]
+    fn invalid_data(msg: String) -> Self::Error { IoError::other(ValueEncodeError(msg)).into() }
+
+    #[inline]
+    fn unsupported(msg: String) -> Self::Error { IoError::other(ValueEncodeError(msg)).into() }
+}
+
+#[cfg(feature = "std")]
+struct StdIoSink<'a, W: io::Write + ?Sized>(&'a mut W);
+
+#[cfg(feature = "std")]
+impl<W: io::Write + ?Sized> ByteSink for StdIoSink<'_, W> {
+    type Error = io::Error;
+
+    #[inline]
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Self::Error> { self.0.write_all(bytes) }
+
+    #[inline]
+    fn invalid_data(msg: String) -> Self::Error { io::Error::new(io::ErrorKind::InvalidData, msg) }
+
+    #[inline]
+    fn unsupported(msg: String) -> Self::Error { io::Error::new(io::ErrorKind::Unsupported, msg) }
+}
 
 #[derive(Clone, Debug)]
 pub struct SerializedType<const MAX_LEN: usize>(Confined<Vec<u8>, 0, MAX_LEN>);
@@ -61,7 +108,7 @@ impl TypeSystem {
         typed: &TypedVal,
     ) -> Result<ConfinedBlob<0, MAX_LEN>, SerializeError> {
         let mut buf = Vec::new();
-        self.strict_write_value(typed, &mut buf)?;
+        self.strict_write_val(&typed.val, typed.orig.id, &mut buf)?;
         Confined::try_from(buf).map_err(SerializeError::from)
     }
 
@@ -71,55 +118,54 @@ impl TypeSystem {
         typed: &TypedVal,
     ) -> Result<SerializedType<MAX_LEN>, SerializeError> {
         let mut buf = Vec::new();
-        self.strict_write_value(typed, &mut buf)?;
+        self.strict_write_val(&typed.val, typed.orig.id, &mut buf)?;
         Confined::try_from(buf)
             .map(SerializedType)
             .map_err(SerializeError::from)
     }
 
+    #[cfg(feature = "std")]
     pub fn strict_write_value(
         &self,
         typed: &TypedVal,
         writer: &mut impl io::Write,
     ) -> Result<(), io::Error> {
-        self.strict_write_val(&typed.val, typed.orig.id, writer)
+        self.strict_write_val(&typed.val, typed.orig.id, &mut StdIoSink(writer))
     }
 
+    #[cfg(feature = "std")]
     #[deprecated(since = "2.7.2", note = "use strict_write_value instead")]
     pub fn strict_write_type(
         &self,
         typed: &TypedVal,
         writer: &mut impl io::Write,
     ) -> Result<(), io::Error> {
-        self.strict_write_val(&typed.val, typed.orig.id, writer)
+        self.strict_write_val(&typed.val, typed.orig.id, &mut StdIoSink(writer))
     }
 
-    fn strict_write_val(
+    fn strict_write_val<S: ByteSink>(
         &self,
         val: &StrictVal,
         sem_id: SemId,
-        writer: &mut impl io::Write,
-    ) -> Result<(), io::Error> {
+        writer: &mut S,
+    ) -> Result<(), S::Error> {
         let ty = if sem_id == SemId::unit() {
             &Ty::UNIT
         } else {
             self.find(sem_id).ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("type `{sem_id}` is absent from TypeSystem"),
-                )
+                S::invalid_data(format!("type `{sem_id}` is absent from TypeSystem"))
             })?
         };
         self.strict_write_ty(val, ty, writer)
     }
 
-    fn strict_write_ty(
+    fn strict_write_ty<S: ByteSink>(
         &self,
         val: &StrictVal,
         ty: &Ty<SemId>,
-        writer: &mut impl io::Write,
-    ) -> Result<(), io::Error> {
-        let invalid = |msg: String| io::Error::new(io::ErrorKind::InvalidData, msg);
+        writer: &mut S,
+    ) -> Result<(), S::Error> {
+        let invalid = S::invalid_data;
         match (val, ty) {
             (StrictVal::Unit, Ty::Primitive(prim)) if *prim == Primitive::UNIT => {}
             (StrictVal::Number(num), Ty::Primitive(prim)) => {
@@ -127,29 +173,28 @@ impl TypeSystem {
                 let bytes_count = prim.byte_size() as usize;
                 match checked {
                     StrictNum::Uint(v) => {
-                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                        writer.write_bytes(&v.to_le_bytes()[..bytes_count])?;
                     }
                     StrictNum::BigUint(v) => {
-                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                        writer.write_bytes(&v.to_le_bytes()[..bytes_count])?;
                     }
                     StrictNum::Int(v) => {
-                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                        writer.write_bytes(&v.to_le_bytes()[..bytes_count])?;
                     }
                     StrictNum::BigInt(v) => {
-                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                        writer.write_bytes(&v.to_le_bytes()[..bytes_count])?;
                     }
                     StrictNum::Float(f) => match *prim {
                         Primitive::F32 => {
-                            writer.write_all(&(f.to_f64() as f32).to_le_bytes())?;
+                            writer.write_bytes(&(f.to_f64() as f32).to_le_bytes())?;
                         }
                         Primitive::F64 => {
-                            writer.write_all(&f.to_f64().to_le_bytes())?;
+                            writer.write_bytes(&f.to_f64().to_le_bytes())?;
                         }
                         other => {
-                            return Err(io::Error::new(
-                                io::ErrorKind::Unsupported,
-                                format!("encoding {other} is not supported"),
-                            ));
+                            return Err(S::unsupported(format!(
+                                "encoding {other} is not supported"
+                            )));
                         }
                     },
                 }
@@ -162,13 +207,13 @@ impl TypeSystem {
                         s.chars().count()
                     )));
                 }
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(s.as_bytes())?;
             }
             (StrictVal::String(s), Ty::Enum(variants)) if ty.is_char_enum() => {
                 if s.len() != 1 || !variants.has_tag(s.as_bytes()[0]) {
                     return Err(invalid(format!("invalid character `{s}` for char enum")));
                 }
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(s.as_bytes())?;
             }
             (StrictVal::Bytes(vec), Ty::Array(id, len)) if id.is_byte() => {
                 if vec.len() != *len as usize {
@@ -177,7 +222,7 @@ impl TypeSystem {
                         vec.len()
                     )));
                 }
-                writer.write_all(vec)?;
+                writer.write_bytes(vec)?;
             }
             (StrictVal::String(s), Ty::Array(id, len)) if id.is_unicode_char() => {
                 if s.chars().count() != *len as usize {
@@ -186,7 +231,7 @@ impl TypeSystem {
                         s.chars().count()
                     )));
                 }
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(s.as_bytes())?;
             }
             (StrictVal::String(s), Ty::Array(id, len)) => {
                 let Some(Ty::Enum(variants)) = self.find(*id) else {
@@ -200,7 +245,7 @@ impl TypeSystem {
                         "invalid ASCII array value `{s}` for `{ty}`"
                     )));
                 }
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(s.as_bytes())?;
             }
             (StrictVal::List(list), Ty::Array(sem_id, len)) => {
                 if list.len() != *len as usize {
@@ -239,8 +284,8 @@ impl TypeSystem {
                 check_char_enum_bytes(rest_vars, &s[1..]).map_err(|e| invalid(e.to_string()))?;
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(le_bytes)?;
+                writer.write_bytes(s.as_bytes())?;
             }
 
             (StrictVal::Tuple(vals), Ty::Tuple(fields)) => {
@@ -276,26 +321,26 @@ impl TypeSystem {
                 if !variants.has_tag(*tag) {
                     return Err(invalid(format!("unknown enum tag {tag}")));
                 }
-                writer.write_all(&[*tag])?;
+                writer.write_bytes(&[*tag])?;
             }
             (StrictVal::Enum(EnumTag::Name(tag)), Ty::Enum(variants)) => {
                 let tag = variants
                     .tag_by_name(tag)
                     .ok_or_else(|| invalid(format!("unknown enum variant `{tag}`")))?;
-                writer.write_all(&[tag])?;
+                writer.write_bytes(&[tag])?;
             }
             (StrictVal::Union(EnumTag::Ord(tag), val), Ty::Union(variants)) => {
                 let sem_id = variants
                     .ty_by_tag(*tag)
                     .ok_or_else(|| invalid(format!("unknown union tag {tag}")))?;
-                writer.write_all(&[*tag])?;
+                writer.write_bytes(&[*tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
             (StrictVal::Union(EnumTag::Name(tag), val), Ty::Union(variants)) => {
                 let (variant, sem_id) = variants
                     .by_name(tag)
                     .ok_or_else(|| invalid(format!("unknown union variant `{tag}`")))?;
-                writer.write_all(&[variant.tag])?;
+                writer.write_bytes(&[variant.tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
 
@@ -314,8 +359,8 @@ impl TypeSystem {
                 }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-                writer.write_all(s.as_bytes())?;
+                writer.write_bytes(le_bytes)?;
+                writer.write_bytes(s.as_bytes())?;
             }
             (StrictVal::Bytes(s), Ty::List(id, sizing)) if id.is_byte() => {
                 if !sizing.check(s.len()) {
@@ -326,8 +371,8 @@ impl TypeSystem {
                 }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-                writer.write_all(s)?;
+                writer.write_bytes(le_bytes)?;
+                writer.write_bytes(s)?;
             }
             (StrictVal::List(list), Ty::List(sem_id, sizing))
             | (StrictVal::Set(list), Ty::Set(sem_id, sizing)) => {
@@ -339,7 +384,7 @@ impl TypeSystem {
                 }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
+                writer.write_bytes(le_bytes)?;
                 for val in list {
                     self.strict_write_val(val, *sem_id, writer)?;
                 }
@@ -353,7 +398,7 @@ impl TypeSystem {
                 }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
+                writer.write_bytes(le_bytes)?;
                 for (key, val) in list {
                     self.strict_write_val(key, *key_id, writer)?;
                     self.strict_write_val(val, *sem_id, writer)?;

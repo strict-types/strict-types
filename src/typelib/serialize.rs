@@ -21,15 +21,21 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{self, Display, Formatter};
+use core::fmt::{self, Display, Formatter};
+#[cfg(feature = "std")]
 use std::io;
+#[cfg(feature = "std")]
 use std::path::Path;
 
+#[cfg(feature = "std")]
 use amplify::confined::U24MAX;
 use baid64::DisplayBaid64;
 
-use crate::{StlFormat, StrictEncode, StrictWriter, SymbolicLib, TypeLib};
+#[cfg(feature = "std")]
+use crate::{StlFormat, StrictEncode, StrictWriter};
+use crate::{SymbolicLib, TypeLib};
 
+#[cfg(feature = "std")]
 impl TypeLib {
     pub fn serialize(
         &self,
@@ -79,6 +85,7 @@ impl TypeLib {
     }
 }
 
+#[cfg(feature = "std")]
 impl SymbolicLib {
     pub fn serialize(
         &self,
@@ -168,6 +175,9 @@ impl Display for TypeLib {
 
 #[cfg(feature = "armor")]
 mod _armor {
+    use alloc::string::ToString;
+    use alloc::vec::Vec;
+
     use armor::ArmorHeader;
 
     use crate::typelib::TypeLibId;

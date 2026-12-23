@@ -35,7 +35,7 @@ mod path;
 pub mod ston;
 pub mod typify;
 pub mod decode;
-#[cfg(feature = "serde")]
+#[cfg(any(feature = "json", feature = "yaml", feature = "toml"))]
 pub mod convert;
 mod encode;
 
@@ -45,6 +45,8 @@ pub use val::{Blob, EnumTag, FiniteF64, NonFiniteFloatError, StrictNum, StrictVa
 
 #[cfg(test)]
 mod test_helpers {
+    use alloc::borrow::ToOwned as _;
+
     use amplify::confined::{Confined, NonEmptyString};
 
     use crate::stl::{std_stl, strict_types_stl};

@@ -21,10 +21,12 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
-use std::env;
 
 use amplify::confined::{ConfinedAsciiError, NonEmptyAscii, TinyVec};
 use amplify::stringly::{impl_into_stringly_standard, impl_try_from_stringly_standard};
@@ -238,8 +240,9 @@ impl FromStr for StlFormat {
 impl_try_from_stringly_standard!(StlFormat);
 impl_into_stringly_standard!(StlFormat);
 
+#[cfg(feature = "std")]
 pub fn parse_args() -> (StlFormat, Option<String>) {
-    let args: Vec<String> = env::args().collect();
+    let args: Vec<String> = std::env::args().collect();
     let ext = args
         .get(1)
         .map(String::as_str)
@@ -531,6 +534,8 @@ pub enum Urn {
 
 #[cfg(feature = "armor")]
 pub mod strict_armor {
+    use alloc::string::String;
+    use alloc::vec::Vec;
     use core::fmt::{Debug, Display};
     use core::str::FromStr;
 
@@ -594,16 +599,18 @@ pub mod strict_armor {
                 type Err = $crate::StrictArmorError;
                 const PLATE_TITLE: &'static str = <$ty as $crate::StrictArmor>::PLATE_TITLE;
 
-                fn ascii_armored_headers(&self) -> Vec<::armor::ArmorHeader> {
-                    let mut headers = vec![::armor::ArmorHeader::new(
+                fn ascii_armored_headers(&self) -> ::alloc::vec::Vec<::armor::ArmorHeader> {
+                    let mut headers = $crate::__vec![::armor::ArmorHeader::new(
                         ::armor::ASCII_ARMOR_ID,
-                        <$ty as $crate::StrictArmor>::armor_id(self).to_string(),
+                        ::alloc::string::ToString::to_string(
+                            &<$ty as $crate::StrictArmor>::armor_id(self)
+                        ),
                     )];
                     headers.extend(<$ty as $crate::StrictArmor>::armor_headers(self));
                     headers
                 }
 
-                fn to_ascii_armored_data(&self) -> Vec<u8> {
+                fn to_ascii_armored_data(&self) -> ::alloc::vec::Vec<u8> {
                     use $crate::StrictSerialize as _;
                     self.to_strict_serialized()
                         .expect("data too large for ASCII armoring")
@@ -611,8 +618,8 @@ pub mod strict_armor {
                 }
 
                 fn with_headers_data(
-                    headers: Vec<::armor::ArmorHeader>,
-                    data: Vec<u8>,
+                    headers: ::alloc::vec::Vec<::armor::ArmorHeader>,
+                    data: ::alloc::vec::Vec<u8>,
                 ) -> Result<Self, Self::Err> {
                     use core::str::FromStr as _;
 
@@ -635,8 +642,8 @@ pub mod strict_armor {
                     let actual = <$ty as $crate::StrictArmor>::armor_id(&me);
                     if expected != actual {
                         return Err($crate::StrictArmorError::MismatchedId {
-                            expected: expected.to_string(),
-                            actual: actual.to_string(),
+                            expected: ::alloc::string::ToString::to_string(&expected),
+                            actual: ::alloc::string::ToString::to_string(&actual),
                         });
                     }
                     Ok(me)
@@ -651,6 +658,7 @@ pub mod strict_armor {
 #[cfg(test)]
 mod test {
     use alloc::collections::BTreeMap;
+    use alloc::string::ToString as _;
 
     use strict_encoding_test::test_object_encoding_roundtrip;
 

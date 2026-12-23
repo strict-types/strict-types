@@ -36,5 +36,5 @@ heck = "0.5.0"
 
 [dev-dependencies]
 strict_types = { path = "..", default-features = false }
-strict_encoding_test = { version = "3.0.0-beta.2", path = "../../strict-encoding/rust/test_helpers" }
+strict_encoding_test = { workspace = true }
 amplify = { workspace = true, features = ["std", "derive", "hex"] }

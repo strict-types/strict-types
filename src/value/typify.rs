@@ -23,14 +23,18 @@
 
 //! Checks strict values against provided strict type specification.
 
+use alloc::boxed::Box;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
 use amplify::ascii::{AsciiChar, AsciiError};
 use amplify::confined::{ConfinedAsciiError, NonEmptyOrdSet};
 use amplify::num::{i1024, u1024};
-use indexmap::IndexMap;
 
 use super::{Blob, StrictVal};
 use crate::ast::EnumVariants;
 use crate::typesys::{SymbolicSys, TypeFqn, TypeSymbol, UnknownType};
+use crate::value::val::StructMap;
 use crate::value::{EnumTag, StrictNum};
 use crate::{FieldName, NumCls, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName};
 
@@ -533,7 +537,7 @@ impl TypeSystem {
                 StrictVal::Tuple(new)
             }
             (StrictVal::Struct(s), Ty::Struct(fields_req)) => {
-                let mut new = IndexMap::with_capacity(s.len());
+                let mut new = StructMap::with_capacity_and_hasher(s.len(), default!());
                 for (fname, item) in s.into_iter() {
                     let Some(field) = fields_req.ty_by_name(&fname) else {
                         return Err(Error::ExtraField(fname));
@@ -551,7 +555,7 @@ impl TypeSystem {
                 StrictVal::Struct(new)
             }
             (StrictVal::Map(s), Ty::Struct(fields_req)) => {
-                let mut raw = IndexMap::with_capacity(s.len());
+                let mut raw = StructMap::with_capacity_and_hasher(s.len(), default!());
                 for (fname, item) in s.into_iter() {
                     let StrictVal::String(fname_str) = fname else {
                         return Err(Error::MapNotStructure);
@@ -575,7 +579,7 @@ impl TypeSystem {
                         found: raw.len(),
                     });
                 }
-                let mut new = IndexMap::with_capacity(fields_req.len());
+                let mut new = StructMap::with_capacity_and_hasher(fields_req.len(), default!());
                 for field in fields_req {
                     let item = raw.swap_remove(&field.name).expect("length verified");
                     let checked = self.typify(item, field.ty)?;

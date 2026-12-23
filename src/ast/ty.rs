@@ -21,9 +21,11 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet, btree_map, btree_set};
+use alloc::vec::{self, Vec};
 use core::fmt::{self, Debug, Display, Formatter};
 use core::ops::Deref;
+use core::slice;
 
 use amplify::Wrapper;
 use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
@@ -411,14 +413,14 @@ impl<Ref: TypeRef> TryFrom<Vec<Field<Ref>>> for NamedFields<Ref> {
 
 impl<Ref: TypeRef> IntoIterator for NamedFields<Ref> {
     type Item = Field<Ref>;
-    type IntoIter = std::vec::IntoIter<Field<Ref>>;
+    type IntoIter = vec::IntoIter<Field<Ref>>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
 }
 
 impl<'a, Ref: TypeRef> IntoIterator for &'a NamedFields<Ref> {
     type Item = &'a Field<Ref>;
-    type IntoIter = std::slice::Iter<'a, Field<Ref>>;
+    type IntoIter = slice::Iter<'a, Field<Ref>>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
@@ -486,14 +488,14 @@ impl<Ref: TypeRef> TryFrom<Vec<Ref>> for UnnamedFields<Ref> {
 
 impl<Ref: TypeRef> IntoIterator for UnnamedFields<Ref> {
     type Item = Ref;
-    type IntoIter = std::vec::IntoIter<Ref>;
+    type IntoIter = vec::IntoIter<Ref>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
 }
 
 impl<'a, Ref: TypeRef> IntoIterator for &'a UnnamedFields<Ref> {
     type Item = &'a Ref;
-    type IntoIter = std::slice::Iter<'a, Ref>;
+    type IntoIter = slice::Iter<'a, Ref>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
@@ -555,14 +557,14 @@ impl<Ref: TypeRef> TryFrom<BTreeMap<Variant, Ref>> for UnionVariants<Ref> {
 
 impl<Ref: TypeRef> IntoIterator for UnionVariants<Ref> {
     type Item = (Variant, Ref);
-    type IntoIter = std::collections::btree_map::IntoIter<Variant, Ref>;
+    type IntoIter = btree_map::IntoIter<Variant, Ref>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
 }
 
 impl<'a, Ref: TypeRef> IntoIterator for &'a UnionVariants<Ref> {
     type Item = (&'a Variant, &'a Ref);
-    type IntoIter = std::collections::btree_map::Iter<'a, Variant, Ref>;
+    type IntoIter = btree_map::Iter<'a, Variant, Ref>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
@@ -573,11 +575,9 @@ impl<Ref: TypeRef> UnionVariants<Ref> {
     pub fn unwrap_first(&self) -> &Variant { self.0.first_key_value().unwrap().0 }
     pub fn unwrap_last(&self) -> &Variant { self.0.last_key_value().unwrap().0 }
 
-    pub fn into_keys(self) -> std::collections::btree_map::IntoKeys<Variant, Ref> {
-        self.0.release().into_keys()
-    }
+    pub fn into_keys(self) -> btree_map::IntoKeys<Variant, Ref> { self.0.release().into_keys() }
 
-    pub fn into_values(self) -> std::collections::btree_map::IntoValues<Variant, Ref> {
+    pub fn into_values(self) -> btree_map::IntoValues<Variant, Ref> {
         self.0.release().into_values()
     }
 
@@ -676,14 +676,14 @@ impl TryFrom<BTreeSet<Variant>> for EnumVariants {
 
 impl IntoIterator for EnumVariants {
     type Item = Variant;
-    type IntoIter = std::collections::btree_set::IntoIter<Variant>;
+    type IntoIter = btree_set::IntoIter<Variant>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
 }
 
 impl<'a> IntoIterator for &'a EnumVariants {
     type Item = &'a Variant;
-    type IntoIter = std::collections::btree_set::Iter<'a, Variant>;
+    type IntoIter = btree_set::Iter<'a, Variant>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }

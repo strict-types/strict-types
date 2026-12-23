@@ -21,9 +21,11 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{self, Debug, Display, Formatter};
-use std::hash::Hash;
-use std::ops::Range;
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::fmt::{self, Debug, Display, Formatter};
+use core::hash::Hash;
+use core::ops::Range;
 
 use amplify::confined::{SmallVec, TinyVec};
 use amplify::num::{u24, u40, u48, u56};

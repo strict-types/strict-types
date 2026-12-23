@@ -21,8 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fmt::{self, Display, Formatter};
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec::Vec;
+use core::fmt::{self, Display, Formatter};
 
 use amplify::confined::{Confined, NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyOrdSet};
 use sha2::Digest;
@@ -432,7 +434,7 @@ impl LibBuilder {
                 .map_err(|(unknown, within)| TranspileError::UnknownType { unknown, within })?;
         }
 
-        let mut used_dependencies = HashMap::<LibName, Dependency>::new();
+        let mut used_dependencies = BTreeMap::<LibName, Dependency>::new();
         for lib in extern_types.keys() {
             if lib == &libname!(LIB_EMBEDDED) {
                 continue;
@@ -457,6 +459,7 @@ impl LibBuilder {
                     .and_then(|dep| known_libs.get(dep))
                     .expect("the presence checked above")
                 else {
+                    #[cfg(feature = "std")]
                     eprintln!(
                         "use of deprecated API for strict_types::LibBuilder put at risk of \
                          non-determinism"

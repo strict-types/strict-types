@@ -21,7 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::BTreeMap;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 
 use crate::typelib::{ExternRef, ExternTypes, InlineRef, InlineRef1, InlineRef2};
 use crate::{

@@ -21,6 +21,7 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+use alloc::vec::Vec;
 use core::mem::{swap, take};
 
 use amplify::confined::{Confined, TinyVec};

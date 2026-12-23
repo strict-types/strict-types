@@ -21,6 +21,7 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+#![cfg_attr(not(feature = "std"), no_std)]
 #![deny(
     non_upper_case_globals,
     non_camel_case_types,
@@ -34,6 +35,7 @@
 #![allow(clippy::result_large_err)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+#[macro_use]
 extern crate alloc;
 extern crate core;
 
@@ -113,11 +115,13 @@ pub use types::{
     type_name,
 };
 pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem};
+#[cfg(feature = "std")]
+pub use util::parse_args;
 #[cfg(feature = "armor")]
 pub use util::strict_armor::{StrictArmor, StrictArmorError};
 pub use util::{
     BuildFragment, PreFragment, SemVer, SemVerError, SemVerIdent, Sizing, StlFormat, UnknownFormat,
-    Urn, Variant, parse_args,
+    Urn, Variant,
 };
 pub use value::{KeyStep, Path, PathError, Step, StrictVal, decode, ston, typify};
 

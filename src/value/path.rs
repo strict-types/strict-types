@@ -23,7 +23,8 @@
 
 //! Path accessors into strict values.
 
-use std::fmt::{self, Display, Formatter};
+use core::fmt::{self, Display, Formatter};
+use core::slice;
 
 use amplify::confined::{SmallVec, TinyBlob, TinyString};
 use amplify::num::u1024;
@@ -143,12 +144,12 @@ impl Path {
 
     pub fn with(step: Step) -> Path { Path(small_vec!(step)) }
 
-    pub fn iter(&self) -> std::slice::Iter<'_, Step> { self.0.iter() }
+    pub fn iter(&self) -> slice::Iter<'_, Step> { self.0.iter() }
 }
 
 impl<'path> IntoIterator for &'path Path {
     type Item = &'path Step;
-    type IntoIter = std::slice::Iter<'path, Step>;
+    type IntoIter = slice::Iter<'path, Step>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
@@ -232,6 +233,8 @@ impl StrictVal {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::ToString as _;
+
     use super::*;
 
     #[test]

@@ -21,10 +21,12 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 use amplify::confined::{Confined, SmallOrdMap, TinyOrdMap, TinyOrdSet};
-use indexmap::IndexMap;
 
 use crate::ast::{EnumVariants, Field, NamedFields, UnionVariants, UnnamedFields};
 use crate::{
@@ -43,9 +45,9 @@ pub trait BuilderParent: TypedParent {
 #[derive(Debug)]
 pub struct LibBuilder {
     pub(super) lib_name: LibName,
-    pub(super) known_libs: HashMap<Dependency, Option<HashSet<SemId>>>,
+    pub(super) known_libs: BTreeMap<Dependency, Option<BTreeSet<SemId>>>,
     pub(super) extern_types: BTreeMap<LibName, BTreeMap<SemId, TypeName>>,
-    pub(super) types: IndexMap<TypeName, Ty<TranspileRef>>,
+    pub(super) types: BTreeMap<TypeName, Ty<TranspileRef>>,
     extern_cache: BTreeMap<(LibName, TypeName), SymbolRef>,
     last_compiled: Option<TranspileRef>,
 }
@@ -68,7 +70,7 @@ impl LibBuilder {
 
     pub fn with(
         name: impl Into<LibName>,
-        known_libs: impl IntoIterator<Item = (Dependency, HashSet<SemId>)>,
+        known_libs: impl IntoIterator<Item = (Dependency, BTreeSet<SemId>)>,
     ) -> LibBuilder {
         LibBuilder {
             lib_name: name.into(),

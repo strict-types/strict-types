@@ -23,9 +23,12 @@
 
 //! Strict value core types.
 
+use alloc::boxed::Box;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt::{self, Debug, Display, Formatter};
-use core::hash::{Hash, Hasher};
+use core::hash::{BuildHasherDefault, Hash, Hasher};
 use core::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128};
 
 use amplify::Wrapper;
@@ -34,6 +37,30 @@ use amplify::num::{i256, i512, i1024, u24, u40, u48, u56, u256, u512, u1024};
 use indexmap::IndexMap;
 
 use crate::{FieldName, StrictEnum, VariantName};
+
+/// Deterministic `no_std`-compatible FNV-1a hasher for [`StructMap`].
+#[derive(Clone, Debug)]
+pub struct FnvHasher(u64);
+
+impl Default for FnvHasher {
+    #[inline]
+    fn default() -> Self { Self(0xcbf2_9ce4_8422_2325) }
+}
+
+impl Hasher for FnvHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= u64::from(b);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+pub type StructMap = IndexMap<FieldName, StrictVal, BuildHasherDefault<FnvHasher>>;
 
 #[macro_export]
 macro_rules! ston {
@@ -472,7 +499,7 @@ pub enum StrictVal {
     Bytes(Blob),
 
     // TODO: Use confined collection
-    Struct(IndexMap<FieldName, StrictVal>),
+    Struct(StructMap),
 
     #[from]
     Enum(EnumTag),

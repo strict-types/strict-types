@@ -24,9 +24,10 @@
 //! Embedded lib is a set of compiled type libraries having no external
 //! dependencies
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Display, Formatter};
-use std::ops::Index;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec::Vec;
+use core::fmt::{self, Display, Formatter};
+use core::ops::Index;
 
 use amplify::confined::{self, Confined, MediumOrdMap};
 use amplify::num::u24;

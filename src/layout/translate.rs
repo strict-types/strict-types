@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+use alloc::string::ToString;
+
 use amplify::confined::Confined;
 
 use super::vesper::{Attr, Pred, TypeVesper};

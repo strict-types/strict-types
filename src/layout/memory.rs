@@ -21,6 +21,11 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+#[cfg(feature = "vesper")]
+use alloc::boxed::Box;
+#[cfg(feature = "vesper")]
+use alloc::vec::Vec;
+
 use amplify::confined::LargeVec;
 
 #[cfg(feature = "vesper")]

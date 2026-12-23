@@ -21,7 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
-use std::fmt::{Display, Formatter};
+use core::fmt::{self, Display, Formatter};
+use core::slice;
 
 use amplify::Wrapper;
 use amplify::confined::SmallVec;
@@ -73,18 +74,18 @@ impl Path {
 
     pub fn with(step: Step) -> Path { Path(small_vec!(step)) }
 
-    pub fn iter(&self) -> std::slice::Iter<'_, Step> { self.0.iter() }
+    pub fn iter(&self) -> slice::Iter<'_, Step> { self.0.iter() }
 }
 
 impl<'path> IntoIterator for &'path Path {
     type Item = &'path Step;
-    type IntoIter = std::slice::Iter<'path, Step>;
+    type IntoIter = slice::Iter<'path, Step>;
 
     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
 
 impl Display for Path {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         for step in self {
             Display::fmt(step, f)?;
         }
@@ -148,6 +149,8 @@ impl<Ref: TypeRef> Ty<Ref> {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::ToString as _;
+
     use super::*;
     use crate::{Sizing, TranspileRef};
 

@@ -24,8 +24,11 @@
 //! Converts strict values from/to non-STON value serialization formats (JSON, YAML, TOML etc).
 
 use crate::StrictVal;
-use crate::value::{FiniteF64, NonFiniteFloatError};
+use crate::value::FiniteF64;
+#[cfg(any(feature = "yaml", feature = "toml"))]
+use crate::value::NonFiniteFloatError;
 
+#[cfg(feature = "json")]
 impl From<serde_json::Value> for StrictVal {
     fn from(json: serde_json::Value) -> Self {
         use serde_json::Value;
@@ -49,10 +52,13 @@ impl From<serde_json::Value> for StrictVal {
     }
 }
 
+#[cfg(feature = "yaml")]
 impl TryFrom<serde_yaml::Value> for StrictVal {
     type Error = NonFiniteFloatError;
 
     fn try_from(yaml: serde_yaml::Value) -> Result<Self, Self::Error> {
+        use alloc::vec::Vec;
+
         use serde_yaml::Value;
 
         Ok(match yaml {
@@ -80,10 +86,14 @@ impl TryFrom<serde_yaml::Value> for StrictVal {
     }
 }
 
+#[cfg(feature = "toml")]
 impl TryFrom<toml::Value> for StrictVal {
     type Error = NonFiniteFloatError;
 
     fn try_from(toml: toml::Value) -> Result<Self, Self::Error> {
+        use alloc::string::ToString as _;
+        use alloc::vec::Vec;
+
         use toml::Value;
 
         Ok(match toml {
@@ -106,7 +116,7 @@ impl TryFrom<toml::Value> for StrictVal {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "json", feature = "yaml", feature = "toml"))]
 mod test {
     use super::*;
 

@@ -23,12 +23,16 @@
 
 //! Reification module: reads & writes strict values from binary strict encodings.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use amplify::confined::{self, U16MAX as MAX16, U32MAX as MAX32, U64MAX};
 use amplify::num::{i1024, u24, u1024};
-use indexmap::IndexMap;
 
 use crate::typesys::{SymbolicSys, TypeSymbol, UnknownType};
 use crate::typify::{TypeSpec, TypedVal, check_char_enum_bytes};
+use crate::value::val::StructMap;
 use crate::value::{Blob, FiniteF64, StrictNum};
 use crate::{
     DecodeError, DecodeRawLe, NumCls, Primitive, ReadRaw, SemId, Sizing, StrictDecode,
@@ -341,7 +345,7 @@ impl TypeSystem {
                 StrictVal::tuple(fields)
             }
             Ty::Struct(reqs) => {
-                let mut fields = IndexMap::with_capacity(reqs.len());
+                let mut fields = StructMap::with_capacity_and_hasher(reqs.len(), default!());
                 let d = reader.unbox();
                 for field in reqs {
                     let checked = self.strict_read_type(field.ty, d)?;
@@ -449,6 +453,8 @@ mod test {
 
     #[test]
     fn unicode_char_and_unrestricted_ascii_decode() {
+        use alloc::string::ToString as _;
+
         use amplify::confined::{TinyAscii, TinyString};
 
         use crate::stl::std_stl;
@@ -518,6 +524,7 @@ mod test {
 
     #[test]
     fn full_primitive_collection_charset_roundtrips_and_negative_bounds() {
+        use alloc::string::ToString as _;
         use core::num::{NonZeroU8, NonZeroU128};
 
         use amplify::confined::{Confined, TinyOrdMap, TinyOrdSet};
