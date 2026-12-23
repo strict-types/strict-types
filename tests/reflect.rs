@@ -138,12 +138,12 @@ fn golden_stl_and_sta_parity() {
     const STD_HEADER: &str = "
   Description: Strict types standard library
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2023-2026 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0";
     const ST_HEADER: &str = "
   Description: Confined generalized algebraic data types (GADT)
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2023-2026 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0";
 
     let std = std_stl();
@@ -242,39 +242,39 @@ fn symbolic_serialize_and_display_formatting() {
         .to_baid64_mnemonic();
     let default_str = format!("{sym}");
     assert!(default_str.contains(&format!(
-        "@mnemonic({dep_mnemo})\ndata Dependency        : "
+        "@mnemonic `{dep_mnemo}`\ntype Dependency        : "
     )));
     for (name, ty) in &stl.types {
         let mnemo = ty.sem_id_named(name).to_baid64_mnemonic();
         assert!(
-            default_str.contains(&format!("@mnemonic({mnemo})\ndata {name:17} : ")),
+            default_str.contains(&format!("@mnemonic `{mnemo}`\ntype {name:17} : ")),
             "SymbolicLib mnemonic mismatch for {name}"
         );
     }
 
     let alt_str = format!("{sym:#}");
-    assert!(!alt_str.contains("@mnemonic("));
-    assert!(alt_str.contains("data Dependency        : id TypeLibId, name LibName"));
+    assert!(!alt_str.contains("@mnemonic"));
+    assert!(alt_str.contains("type Dependency        : id TypeLibId, name LibName"));
 
     let wide_str = format!("{sym:24}");
-    assert!(wide_str.contains("data Dependency               : "));
+    assert!(wide_str.contains("type Dependency               : "));
 
     let std_lib = std_stl();
     let std_disp = format!("{std_lib}");
     assert!(std_disp.starts_with(&format!(
-        "typelib Std -- {}\n\n-- no dependencies\n\n",
+        "@@typelib Std -- {}\n\n-- no dependencies\n\n",
         std_lib.id()
     )));
-    assert!(!std_disp.contains("@mnemonic("));
-    assert!(format!("{std_lib:24}").contains("data Bool                     : false | true"));
+    assert!(!std_disp.contains("@mnemonic"));
+    assert!(format!("{std_lib:24}").contains("type Bool                     : false | true"));
 
     let st_lib = strict_types_stl();
     let st_disp = format!("{st_lib}");
     assert!(st_disp.starts_with(&format!(
-        "typelib StrictTypes -- {}\n\nimport Std#giraffe-robert-snake\n\n",
+        "@@typelib StrictTypes -- {}\n\nimport Std#general-alibi-sample\n\n",
         st_lib.id()
     )));
-    assert!(!st_disp.contains("@mnemonic("));
+    assert!(!st_disp.contains("@mnemonic"));
 
     let out_dir = env::temp_dir().join(format!("strict-types-sym-{}", std::process::id()));
     let _ = fs::remove_dir_all(&out_dir);
@@ -283,7 +283,7 @@ fn symbolic_serialize_and_display_formatting() {
     std_sym().serialize(Some(&out_dir), "0.1.0", None).unwrap();
     let sym_sty = fs::read_to_string(out_dir.join("Std@0.1.0.sty")).unwrap();
     assert!(
-        sym_sty.starts_with("{\x2d\n  Name: Std\n  Version: 0.1.0\n-}\n\n@context\ntypelib Std\n")
+        sym_sty.starts_with("{\x2d\n  Name: Std\n  Version: 0.1.0\n-}\n\n@@typelib Std\n")
     );
 
     fs::remove_dir_all(&out_dir).unwrap();
@@ -297,7 +297,7 @@ fn type_tree() {
         "{{-
   Description: Data type layout in Vesper language
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2024 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0
 -}}
 

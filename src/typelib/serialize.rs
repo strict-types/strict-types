@@ -126,8 +126,7 @@ impl SymbolicLib {
 
 impl Display for SymbolicLib {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        writeln!(f, "@context")?;
-        writeln!(f, "typelib {}", self.name())?;
+        writeln!(f, "@@typelib {}", self.name())?;
         writeln!(f)?;
         for dep in self.dependencies() {
             writeln!(f, "import {dep}")?;
@@ -149,9 +148,9 @@ impl Display for SymbolicLib {
                 && let Some(sem_id) = type_ids.get(name)
             {
                 let mnemo = sem_id.to_baid64_mnemonic();
-                writeln!(f, "@mnemonic({mnemo})")?;
+                writeln!(f, "@mnemonic `{mnemo}`")?;
             }
-            write!(f, "data {name:width$} : ")?;
+            write!(f, "type {name:width$} : ")?;
             Display::fmt(ty, f)?;
             writeln!(f)?;
             writeln!(f)?;
@@ -162,7 +161,7 @@ impl Display for SymbolicLib {
 
 impl Display for TypeLib {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        writeln!(f, "typelib {} -- {}", self.name, self.id())?;
+        writeln!(f, "@@typelib {} -- {}", self.name, self.id())?;
         writeln!(f)?;
         for dep in &self.dependencies {
             writeln!(f, "import {dep}")?;
@@ -174,7 +173,7 @@ impl Display for TypeLib {
         writeln!(f)?;
         let width = f.width().unwrap_or(17);
         for (name, ty) in &self.types {
-            writeln!(f, "data {name:width$} : {ty}\n")?;
+            writeln!(f, "type {name:width$} : {ty}\n")?;
         }
         Ok(())
     }
@@ -227,12 +226,12 @@ mod test {
         let st = strict_types_stl();
         let st_disp = format!("{st:24}");
         assert!(st_disp.contains("import Std#"));
-        assert!(st_disp.contains("data Dependency               :"));
+        assert!(st_disp.contains("type Dependency               :"));
 
         let sym = std_sym();
         let sym_disp = format!("{sym:24}");
         assert!(sym_disp.contains("-- no dependencies"));
-        assert!(sym_disp.contains("data Bool                     :"));
+        assert!(sym_disp.contains("type Bool                     :"));
     }
 
     #[cfg(all(feature = "std", not(target_arch = "wasm32")))]

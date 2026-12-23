@@ -39,13 +39,12 @@ fn reflect() {
 
     assert_eq!(
         lib.to_string(),
-        "@context
-typelib Test
+        "@@typelib Test
 
 -- no dependencies
 
-@mnemonic(pasta-tomato-manual)
-data ByteStr           : [Byte]
+@mnemonic `fast-flower-canyon`
+type ByteStr           : [Byte]
 
 "
     );

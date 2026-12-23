@@ -51,11 +51,11 @@ use crate::{
 
 /// Canonical Baid64 [`TypeLibId`](crate::TypeLibId) string of the `Std` standard library.
 pub const LIB_ID_STD: &str =
-    "stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#giraffe-robert-snake";
+    "stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#general-alibi-sample";
 /// Canonical Baid64 [`TypeLibId`](crate::TypeLibId) string of the `StrictTypes` self-describing
 /// schema library.
 pub const LIB_ID_STRICT_TYPES: &str =
-    "stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#caviar-fortune-wedding";
+    "stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#carlo-alamo-south";
 
 /// Strict `Std.Bool` two-variant enum (`false = 0`, `true = 1`).
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]

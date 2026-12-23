@@ -55,7 +55,7 @@ fn main() {
         "{{-
   Description: Data type layout in Vesper language
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2024 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0
 -}}
 

@@ -1,26 +1,25 @@
 {-
-  Id: stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#giraffe-robert-snake
+  Id: stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#general-alibi-sample
   Name: Std
   Version: 0.1.0
   Description: Strict types standard library
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2023-2026 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0
 -}
 
-@context
-typelib Std
+@@typelib Std
 
 -- no dependencies
 
-@mnemonic(citizen-bicycle-stretch)
-data Alpha             : _A#65 | _B | _C | _D
+@mnemonic `arsenal-river-pioneer`
+type Alpha             : _A~65 | _B | _C | _D
                        | _E | _F | _G | _H
                        | _I | _J | _K | _L
                        | _M | _N | _O | _P
                        | _Q | _R | _S | _T
                        | _U | _V | _W | _X
-                       | _Y | _Z | a#97 | b
+                       | _Y | _Z | a~97 | b
                        | c | d | e | f
                        | g | h | i | j
                        | k | l | m | n
@@ -29,14 +28,14 @@ data Alpha             : _A#65 | _B | _C | _D
                        | w | x | y | z
 
 
-@mnemonic(modem-parker-content)
-data AlphaDash         : dash#45 | _A#65 | _B | _C
+@mnemonic `metal-love-antenna`
+type AlphaDash         : dash~45 | _A~65 | _B | _C
                        | _D | _E | _F | _G
                        | _H | _I | _J | _K
                        | _L | _M | _N | _O
                        | _P | _Q | _R | _S
                        | _T | _U | _V | _W
-                       | _X | _Y | _Z | a#97
+                       | _X | _Y | _Z | a~97
                        | b | c | d | e
                        | f | g | h | i
                        | j | k | l | m
@@ -46,14 +45,14 @@ data AlphaDash         : dash#45 | _A#65 | _B | _C
                        | z
 
 
-@mnemonic(story-sensor-voice)
-data AlphaDot          : dot#46 | _A#65 | _B | _C
+@mnemonic `mother-design-memo`
+type AlphaDot          : dot~46 | _A~65 | _B | _C
                        | _D | _E | _F | _G
                        | _H | _I | _J | _K
                        | _L | _M | _N | _O
                        | _P | _Q | _R | _S
                        | _T | _U | _V | _W
-                       | _X | _Y | _Z | a#97
+                       | _X | _Y | _Z | a~97
                        | b | c | d | e
                        | f | g | h | i
                        | j | k | l | m
@@ -63,8 +62,8 @@ data AlphaDot          : dot#46 | _A#65 | _B | _C
                        | z
 
 
-@mnemonic(taboo-minimum-trick)
-data AlphaLower        : a#97 | b | c | d
+@mnemonic `coral-nobel-decimal`
+type AlphaLower        : a~97 | b | c | d
                        | e | f | g | h
                        | i | j | k | l
                        | m | n | o | p
@@ -73,8 +72,8 @@ data AlphaLower        : a#97 | b | c | d
                        | y | z
 
 
-@mnemonic(cuba-colony-explore)
-data AlphaLowerDash    : dash#45 | a#97 | b | c
+@mnemonic `museum-wonder-single`
+type AlphaLowerDash    : dash~45 | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -83,8 +82,8 @@ data AlphaLowerDash    : dash#45 | a#97 | b | c
                        | x | y | z
 
 
-@mnemonic(pump-except-star)
-data AlphaLowerDot     : dot#46 | a#97 | b | c
+@mnemonic `clark-banana-gate`
+type AlphaLowerDot     : dot~46 | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -93,10 +92,10 @@ data AlphaLowerDot     : dot#46 | a#97 | b | c
                        | x | y | z
 
 
-@mnemonic(diego-numeric-berlin)
-data AlphaLowerNum     : zero#48 | one | two | three
+@mnemonic `leonid-diana-film`
+type AlphaLowerNum     : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | a#97 | b
+                       | eight | nine | a~97 | b
                        | c | d | e | f
                        | g | h | i | j
                        | k | l | m | n
@@ -105,8 +104,8 @@ data AlphaLowerNum     : zero#48 | one | two | three
                        | w | x | y | z
 
 
-@mnemonic(good-barbara-apple)
-data AlphaLowerUnderscore : underscore#95 | a#97 | b | c
+@mnemonic `tape-analog-opus`
+type AlphaLowerUnderscore : underscore~95 | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -115,17 +114,17 @@ data AlphaLowerUnderscore : underscore#95 | a#97 | b | c
                        | x | y | z
 
 
-@mnemonic(window-tractor-alamo)
-data AlphaNum          : zero#48 | one | two | three
+@mnemonic `temple-mimosa-othello`
+type AlphaNum          : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | _A#65 | _B
+                       | eight | nine | _A~65 | _B
                        | _C | _D | _E | _F
                        | _G | _H | _I | _J
                        | _K | _L | _M | _N
                        | _O | _P | _Q | _R
                        | _S | _T | _U | _V
                        | _W | _X | _Y | _Z
-                       | a#97 | b | c | d
+                       | a~97 | b | c | d
                        | e | f | g | h
                        | i | j | k | l
                        | m | n | o | p
@@ -134,17 +133,17 @@ data AlphaNum          : zero#48 | one | two | three
                        | y | z
 
 
-@mnemonic(sponsor-snake-nice)
-data AlphaNumDash      : dash#45 | zero#48 | one | two
+@mnemonic `galaxy-prepare-critic`
+type AlphaNumDash      : dash~45 | zero~48 | one | two
                        | three | four | five | six
-                       | seven | eight | nine | _A#65
+                       | seven | eight | nine | _A~65
                        | _B | _C | _D | _E
                        | _F | _G | _H | _I
                        | _J | _K | _L | _M
                        | _N | _O | _P | _Q
                        | _R | _S | _T | _U
                        | _V | _W | _X | _Y
-                       | _Z | a#97 | b | c
+                       | _Z | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -153,17 +152,17 @@ data AlphaNumDash      : dash#45 | zero#48 | one | two
                        | x | y | z
 
 
-@mnemonic(bambino-gorilla-brave)
-data AlphaNumDot       : dot#46 | zero#48 | one | two
+@mnemonic `amanda-sunday-race`
+type AlphaNumDot       : dot~46 | zero~48 | one | two
                        | three | four | five | six
-                       | seven | eight | nine | _A#65
+                       | seven | eight | nine | _A~65
                        | _B | _C | _D | _E
                        | _F | _G | _H | _I
                        | _J | _K | _L | _M
                        | _N | _O | _P | _Q
                        | _R | _S | _T | _U
                        | _V | _W | _X | _Y
-                       | _Z | a#97 | b | c
+                       | _Z | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -172,17 +171,17 @@ data AlphaNumDot       : dot#46 | zero#48 | one | two
                        | x | y | z
 
 
-@mnemonic(gossip-student-joseph)
-data AlphaNumUnderscore : zero#48 | one | two | three
+@mnemonic `ecology-viking-clinic`
+type AlphaNumUnderscore : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | _A#65 | _B
+                       | eight | nine | _A~65 | _B
                        | _C | _D | _E | _F
                        | _G | _H | _I | _J
                        | _K | _L | _M | _N
                        | _O | _P | _Q | _R
                        | _S | _T | _U | _V
                        | _W | _X | _Y | _Z
-                       | underscore#95 | a#97 | b | c
+                       | underscore~95 | a~97 | b | c
                        | d | e | f | g
                        | h | i | j | k
                        | l | m | n | o
@@ -191,14 +190,14 @@ data AlphaNumUnderscore : zero#48 | one | two | three
                        | x | y | z
 
 
-@mnemonic(newton-pierre-secret)
-data AlphaUnderscore   : _A#65 | _B | _C | _D
+@mnemonic `brandy-driver-complex`
+type AlphaUnderscore   : _A~65 | _B | _C | _D
                        | _E | _F | _G | _H
                        | _I | _J | _K | _L
                        | _M | _N | _O | _P
                        | _Q | _R | _S | _T
                        | _U | _V | _W | _X
-                       | _Y | _Z | underscore#95 | a#97
+                       | _Y | _Z | underscore~95 | a~97
                        | b | c | d | e
                        | f | g | h | i
                        | j | k | l | m
@@ -208,8 +207,8 @@ data AlphaUnderscore   : _A#65 | _B | _C | _D
                        | z
 
 
-@mnemonic(letter-flipper-equal)
-data AlphaUpper        : _A#65 | _B | _C | _D
+@mnemonic `segment-stadium-belgium`
+type AlphaUpper        : _A~65 | _B | _C | _D
                        | _E | _F | _G | _H
                        | _I | _J | _K | _L
                        | _M | _N | _O | _P
@@ -218,8 +217,8 @@ data AlphaUpper        : _A#65 | _B | _C | _D
                        | _Y | _Z
 
 
-@mnemonic(bandit-bicycle-prefix)
-data AlphaUpperDash    : dash#45 | _A#65 | _B | _C
+@mnemonic `dublin-rufus-right`
+type AlphaUpperDash    : dash~45 | _A~65 | _B | _C
                        | _D | _E | _F | _G
                        | _H | _I | _J | _K
                        | _L | _M | _N | _O
@@ -228,8 +227,8 @@ data AlphaUpperDash    : dash#45 | _A#65 | _B | _C
                        | _X | _Y | _Z
 
 
-@mnemonic(forget-bali-tango)
-data AlphaUpperDot     : dot#46 | _A#65 | _B | _C
+@mnemonic `percent-middle-logic`
+type AlphaUpperDot     : dot~46 | _A~65 | _B | _C
                        | _D | _E | _F | _G
                        | _H | _I | _J | _K
                        | _L | _M | _N | _O
@@ -238,10 +237,10 @@ data AlphaUpperDot     : dot#46 | _A#65 | _B | _C
                        | _X | _Y | _Z
 
 
-@mnemonic(marble-horse-monday)
-data AlphaUpperNum     : zero#48 | one | two | three
+@mnemonic `cave-street-diploma`
+type AlphaUpperNum     : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | _A#65 | _B
+                       | eight | nine | _A~65 | _B
                        | _C | _D | _E | _F
                        | _G | _H | _I | _J
                        | _K | _L | _M | _N
@@ -250,18 +249,18 @@ data AlphaUpperNum     : zero#48 | one | two | three
                        | _W | _X | _Y | _Z
 
 
-@mnemonic(james-opinion-ribbon)
-data AlphaUpperUnderscore : _A#65 | _B | _C | _D
+@mnemonic `food-arthur-turbo`
+type AlphaUpperUnderscore : _A~65 | _B | _C | _D
                        | _E | _F | _G | _H
                        | _I | _J | _K | _L
                        | _M | _N | _O | _P
                        | _Q | _R | _S | _T
                        | _U | _V | _W | _X
-                       | _Y | _Z | underscore#95
+                       | _Y | _Z | underscore~95
 
 
-@mnemonic(archer-decide-double)
-data Ascii             : nul | soh | stx | etx
+@mnemonic `star-premium-helena`
+type Ascii             : nul | soh | stx | etx
                        | eot | enq | ack | bel
                        | bs | ht | lf | vt
                        | ff | cr | so | si
@@ -295,8 +294,8 @@ data Ascii             : nul | soh | stx | etx
                        | pipe | cBracketR | tilde | del
 
 
-@mnemonic(radio-neutral-sonar)
-data AsciiPrintable    : space#32 | excl | quotes | hash
+@mnemonic `lexicon-sonar-prime`
+type AsciiPrintable    : space~32 | excl | quotes | hash
                        | dollar | percent | ampersand | apostrophe
                        | bracketL | bracketR | asterisk | plus
                        | comma | minus | dot | slash
@@ -322,67 +321,67 @@ data AsciiPrintable    : space#32 | excl | quotes | hash
                        | pipe | cBracketR | tilde
 
 
-@mnemonic(oxygen-complex-duet)
-data Bool              : false | true
+@mnemonic `flex-sulfur-program`
+type Bool              : false | true
 
 
-@mnemonic(emotion-sweet-rabbit)
-data Dec               : zero#48 | one | two | three
+@mnemonic `speed-prefix-private`
+type Dec               : zero~48 | one | two | three
                        | four | five | six | seven
                        | eight | nine
 
 
-@mnemonic(cement-capital-belgium)
-data DecDot            : dot#46 | zero#48 | one | two
+@mnemonic `manager-observe-jumbo`
+type DecDot            : dot~46 | zero~48 | one | two
                        | three | four | five | six
                        | seven | eight | nine
 
 
-@mnemonic(miranda-level-oasis)
-data Hex               : zero#48 | one | two | three
+@mnemonic `garcia-medical-simon`
+type Hex               : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | _A#65 | _B
+                       | eight | nine | _A~65 | _B
                        | _C | _D | _E | _F
-                       | a#97 | b | c | d
+                       | a~97 | b | c | d
                        | e | f
 
 
-@mnemonic(percent-similar-tractor)
-data HexLower          : zero#48 | one | two | three
+@mnemonic `cover-vodka-flex`
+type HexLower          : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | a#97 | b
+                       | eight | nine | a~97 | b
                        | c | d | e | f
 
 
-@mnemonic(store-cairo-satire)
-data HexUpper          : zero#48 | one | two | three
+@mnemonic `dublin-genetic-clever`
+type HexUpper          : zero~48 | one | two | three
                        | four | five | six | seven
-                       | eight | nine | _A#65 | _B
+                       | eight | nine | _A~65 | _B
                        | _C | _D | _E | _F
 
 
-@mnemonic(concept-inside-samuel)
-data U1                : _0 | _1
+@mnemonic `gopher-nelson-neptune`
+type U1                : _0 | _1
 
 
-@mnemonic(sonata-nickel-travel)
-data U2                : _0 | _1 | _2 | _3
+@mnemonic `laser-quest-tokyo`
+type U2                : _0 | _1 | _2 | _3
 
 
-@mnemonic(burma-travel-diet)
-data U3                : _0 | _1 | _2 | _3
+@mnemonic `child-enigma-visa`
+type U3                : _0 | _1 | _2 | _3
                        | _4 | _5 | _6 | _7
 
 
-@mnemonic(halt-crack-kayak)
-data U4                : _0 | _1 | _2 | _3
+@mnemonic `hotel-ivan-invent`
+type U4                : _0 | _1 | _2 | _3
                        | _4 | _5 | _6 | _7
                        | _8 | _9 | _10 | _11
                        | _12 | _13 | _14 | _15
 
 
-@mnemonic(orbit-graph-sonic)
-data U5                : _0 | _1 | _2 | _3
+@mnemonic `shoe-driver-mineral`
+type U5                : _0 | _1 | _2 | _3
                        | _4 | _5 | _6 | _7
                        | _8 | _9 | _10 | _11
                        | _12 | _13 | _14 | _15
@@ -392,8 +391,8 @@ data U5                : _0 | _1 | _2 | _3
                        | _28 | _29 | _30 | _31
 
 
-@mnemonic(jupiter-brenda-harlem)
-data U6                : _0 | _1 | _2 | _3
+@mnemonic `visitor-magenta-summer`
+type U6                : _0 | _1 | _2 | _3
                        | _4 | _5 | _6 | _7
                        | _8 | _9 | _10 | _11
                        | _12 | _13 | _14 | _15
@@ -411,8 +410,8 @@ data U6                : _0 | _1 | _2 | _3
                        | _60 | _61 | _62 | _63
 
 
-@mnemonic(arena-pixel-quest)
-data U7                : _0 | _1 | _2 | _3
+@mnemonic `sweden-flute-robin`
+type U7                : _0 | _1 | _2 | _3
                        | _4 | _5 | _6 | _7
                        | _8 | _9 | _10 | _11
                        | _12 | _13 | _14 | _15

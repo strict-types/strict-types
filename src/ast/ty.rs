@@ -753,7 +753,7 @@ where Ref: Display
             write!(f, "{variant}")?;
             if last_tag != variant.tag {
                 last_tag = variant.tag;
-                write!(f, "#{last_tag} ")?;
+                write!(f, "~{last_tag} ")?;
             } else {
                 f.write_str(" ")?;
             }
@@ -771,7 +771,7 @@ where Ref: Display
             write!(f, "{variant}")?;
             if last_tag != variant.tag {
                 last_tag = variant.tag;
-                write!(f, "#{last_tag} ")?;
+                write!(f, "~{last_tag} ")?;
             } else {
                 f.write_str(" ")?;
             }
@@ -857,7 +857,7 @@ impl Display for EnumVariants {
             write!(f, "{variant}")?;
             if variant.tag != last_tag {
                 last_tag = variant.tag;
-                write!(f, "#{last_tag}")?;
+                write!(f, "~{last_tag}")?;
             }
             last_tag = last_tag.saturating_add(1);
         }
@@ -870,7 +870,7 @@ impl Display for EnumVariants {
                 write!(f, " | {variant}")?;
                 if variant.tag != last_tag {
                     last_tag = variant.tag;
-                    write!(f, "#{last_tag}")?;
+                    write!(f, "~{last_tag}")?;
                 }
                 last_tag = last_tag.saturating_add(1);
             }
@@ -986,14 +986,14 @@ mod test {
 
         // UnionVariants accessors & single-variant / compound Display
         let single_uv: UnionVariants<TranspileRef> = variants!("only" => 5 => Ty::U8);
-        assert!(single_uv.to_string().contains("only#5 U8 | (|)"));
+        assert!(single_uv.to_string().contains("only~5 U8 | (|)"));
         let compound_inner: TranspileRef =
             Ty::<TranspileRef>::tuple(fields!(Ty::U8.into(), Ty::U16.into())).into();
         let comp_uv: UnionVariants<TranspileRef> =
             variants!("first" => 0 => compound_inner.clone(), "second" => 4 => compound_inner);
         let comp_str = comp_uv.to_string();
         assert!(comp_str.contains("(U8, U16)"));
-        assert!(comp_str.contains("second#4 (U8, U16)"));
+        assert!(comp_str.contains("second~4 (U8, U16)"));
 
         let uv_rebuilt = UnionVariants::from_inner(comp_uv.as_inner().clone());
         assert!(uv_rebuilt.has_tag(0));
@@ -1014,7 +1014,7 @@ mod test {
             s.insert(Variant::named(3, vname!("solo")));
             EnumVariants::try_from(s).unwrap()
         };
-        assert_eq!(single_ev.to_string(), "solo#3 | (|)\n");
+        assert_eq!(single_ev.to_string(), "solo~3 | (|)\n");
         assert_eq!(single_ev.tag_by_name(&vname!("solo")), Some(3));
         assert_eq!(single_ev.name_by_tag(3), Some(&vname!("solo")));
         assert!(single_ev.has_tag(3));

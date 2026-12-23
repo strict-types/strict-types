@@ -174,7 +174,7 @@ fn compile_three_libraries() -> (TypeLib, TypeLib, TypeLib, TypeLib) {
         let sem_id = ty.sem_id_named(name);
         assert_eq!(core_ids.get(name), Some(&sem_id));
         let mnemo = sem_id.to_baid64_mnemonic();
-        assert!(sym_rendered.contains(&format!("@mnemonic({mnemo})")));
+        assert!(sym_rendered.contains(&format!("@mnemonic `{mnemo}`")));
     }
 
     let ledger_lib = LibBuilder::with(libname!(LIB_LEDGER), [

@@ -293,7 +293,7 @@ fn strict_build_transpiles_all_shapes() -> common::Result {
         .map(|v| (v.tag, v.name.as_str()))
         .collect();
     assert_eq!(mode_list, vec![(1, "fast"), (2, "safe"), (5, "ultraSafe")]);
-    assert_eq!(mode_ty.to_string(), "fast#1 | safe | ultraSafe#5\n");
+    assert_eq!(mode_ty.to_string(), "fast~1 | safe | ultraSafe~5\n");
 
     // 2. Newtype with skipped field collapses to a 1-field tuple (`Wrapper = U16`).
     let wrapper_ty = types.get(&tn!("Wrapper")).expect("Wrapper type");

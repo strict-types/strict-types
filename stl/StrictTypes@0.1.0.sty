@@ -1,136 +1,135 @@
 {-
-  Id: stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#caviar-fortune-wedding
+  Id: stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#carlo-alamo-south
   Name: StrictTypes
   Version: 0.1.0
   Description: Confined generalized algebraic data types (GADT)
   Author: Dr Maxim Orlovsky <orlovsky@ubideco.org>
-  Copyright (C) 2023-2024 UBIDECO Institute. All rights reserved.
+  Copyright (C) 2023-2026 UBIDECO Labs, InDCS. All rights reserved.
   License: Apache-2.0
 -}
 
-@context
-typelib StrictTypes
+@@typelib StrictTypes
 
-import Std#giraffe-robert-snake
-  use AlphaUpperUnderscore#james-opinion-ribbon
-  use AlphaUnderscore#newton-pierre-secret
-  use AlphaNumUnderscore#gossip-student-joseph
-  use AlphaLowerUnderscore#good-barbara-apple
+import Std#general-alibi-sample
+  use AlphaUpperUnderscore#food-arthur-turbo
+  use AlphaUnderscore#brandy-driver-complex
+  use AlphaNumUnderscore#ecology-viking-clinic
+  use AlphaLowerUnderscore#tape-analog-opus
 
 
-@mnemonic(police-smile-forward)
-data Dependency        : id TypeLibId, name LibName
+@mnemonic `marina-pioneer-alfonso`
+type Dependency        : id TypeLibId, name LibName
 
-@mnemonic(holiday-bahama-phone)
-data EnumVariants      : {Variant ^ 1..0xff}
+@mnemonic `pacific-galaxy-shoe`
+type EnumVariants      : {Variant ^ 1..0xff}
 
-@mnemonic(melody-ringo-touch)
-data ExternRef         : libId TypeLibId, semId SemId
+@mnemonic `climax-elite-novel`
+type ExternRef         : libId TypeLibId, semId SemId
 
-@mnemonic(broken-appear-orient)
-data FieldInlineRef    : name FieldName, ty InlineRef
+@mnemonic `profile-tribal-peru`
+type FieldInlineRef    : name FieldName, ty InlineRef
 
-@mnemonic(andy-empire-habitat)
-data FieldInlineRef1   : name FieldName, ty InlineRef1
+@mnemonic `money-anvil-prize`
+type FieldInlineRef1   : name FieldName, ty InlineRef1
 
-@mnemonic(club-orange-quiz)
-data FieldInlineRef2   : name FieldName, ty InlineRef2
+@mnemonic `mexico-hazard-farmer`
+type FieldInlineRef2   : name FieldName, ty InlineRef2
 
-@mnemonic(ford-season-media)
-data FieldLibRef       : name FieldName, ty LibRef
+@mnemonic `caramel-college-evita`
+type FieldLibRef       : name FieldName, ty LibRef
 
-@mnemonic(armada-lucas-boxer)
-data FieldName         : Std.AlphaLowerUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
+@mnemonic `raja-jungle-salon`
+type FieldName         : Std.AlphaLowerUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
 
-@mnemonic(salsa-content-senior)
-data FieldSemId        : name FieldName, ty SemId
+@mnemonic `panther-pilgrim-list`
+type FieldSemId        : name FieldName, ty SemId
 
-@mnemonic(anvil-garlic-kermit)
-data Ident             : Std.AlphaUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
+@mnemonic `chemist-member-mirage`
+type Ident             : Std.AlphaUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
 
-@mnemonic(meter-octopus-olympic)
-data InlineRef         : inline TyInlineRef1
+@mnemonic `salute-peru-snake`
+type InlineRef         : inline TyInlineRef1
                        | named SemId
                        | extern ExternRef
 
-@mnemonic(motor-remark-economy)
-data InlineRef1        : inline TyInlineRef2
+@mnemonic `fame-modest-ruby`
+type InlineRef1        : inline TyInlineRef2
                        | named SemId
                        | extern ExternRef
 
-@mnemonic(boston-july-balloon)
-data InlineRef2        : named SemId
+@mnemonic `voodoo-inch-perform`
+type InlineRef2        : named SemId
                        | extern ExternRef
 
-@mnemonic(crater-rondo-guru)
-data ItemCase          : unnamedField U8
+@mnemonic `consul-falcon-people`
+type ItemCase          : unnamedField U8
                        | namedField (U8, FieldName)
                        | unionVariant (U8, VariantName)
-                       | arrayItem#16 ()
+                       | arrayItem~16 ()
                        | listItem ()
                        | setItem ()
                        | mapKey ()
                        | mapValue ()
 
-@mnemonic(menu-flash-mister)
-data LibName           : Std.AlphaUpperUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
+@mnemonic `mineral-flood-dolby`
+type LibName           : Std.AlphaUpperUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
 
-@mnemonic(quota-decide-tictac)
-data LibRef            : inline TyInlineRef
+@mnemonic `friend-voodoo-clara`
+type LibRef            : inline TyInlineRef
                        | named SemId
                        | extern ExternRef
 
-@mnemonic(risk-laser-tiger)
-data MemoryLayout      : items [TypeInfo ^ ..0xffffffff]
+@mnemonic `immune-halt-hydro`
+type MemoryLayout      : items [TypeInfo ^ ..0xffffffff]
 
-@mnemonic(toast-habitat-benefit)
-data NamedFieldsInlineRef : [FieldInlineRef ^ 1..0xff]
+@mnemonic `origami-biology-morris`
+type NamedFieldsInlineRef : [FieldInlineRef ^ 1..0xff]
 
-@mnemonic(junior-neptune-gold)
-data NamedFieldsInlineRef1 : [FieldInlineRef1 ^ 1..0xff]
+@mnemonic `cello-aztec-marvin`
+type NamedFieldsInlineRef1 : [FieldInlineRef1 ^ 1..0xff]
 
-@mnemonic(voltage-address-armor)
-data NamedFieldsInlineRef2 : [FieldInlineRef2 ^ 1..0xff]
+@mnemonic `sahara-pelican-diego`
+type NamedFieldsInlineRef2 : [FieldInlineRef2 ^ 1..0xff]
 
-@mnemonic(modern-austin-dominic)
-data NamedFieldsLibRef : [FieldLibRef ^ 1..0xff]
+@mnemonic `cinema-empire-sector`
+type NamedFieldsLibRef : [FieldLibRef ^ 1..0xff]
 
-@mnemonic(rainbow-stone-garden)
-data NamedFieldsSemId  : [FieldSemId ^ 1..0xff]
+@mnemonic `bruno-demand-benefit`
+type NamedFieldsSemId  : [FieldSemId ^ 1..0xff]
 
-@mnemonic(mineral-pluto-nickel)
-data NestedCase        : newType TypeFqn?
+@mnemonic `sting-lobby-joker`
+type NestedCase        : newType TypeFqn?
                        | option ()
-                       | byteStr#16 ()
+                       | byteStr~16 ()
                        | asciiStr TypeFqn?
                        | uniStr ()
                        | rStr (TypeFqn?, TypeFqn?, Sizing)
 
-@mnemonic(deliver-arrow-boxer)
-data Primitive         : U8
+@mnemonic `miller-smile-tribune`
+type Primitive         : U8
 
-@mnemonic(logic-absorb-hilton)
-data SemId             : [Byte ^ 32]
+@mnemonic `banana-animal-herman`
+type SemId             : [Byte ^ 32]
 
-@mnemonic(courage-alien-salon)
-data Sizing            : min U64, max U64
+@mnemonic `lima-jaguar-texas`
+type Sizing            : min U64, max U64
 
-@mnemonic(learn-verbal-canoe)
-data SymbolRef         : libName LibName
+@mnemonic `husband-forever-ladder`
+type SymbolRef         : libName LibName
                        , tyName TypeName
                        , libId TypeLibId
                        , semId SemId
 
-@mnemonic(reverse-russian-nato)
-data SymbolicSys       : symbols Symbols, types TypeSystem
+@mnemonic `orange-eddie-present`
+type SymbolicSys       : symbols Symbols, types TypeSystem
 
-@mnemonic(protect-senator-stella)
-data Symbols           : libs {Dependency}, symbols {TypeSymbol ^ ..0xffffff}
+@mnemonic `pencil-byte-panda`
+type Symbols           : libs {Dependency}, symbols {TypeSymbol ^ ..0xffffff}
 
-@mnemonic(pigment-ranger-cubic)
-data TyInlineRef       : primitive Primitive
+@mnemonic `potato-divide-brush`
+type TyInlineRef       : primitive Primitive
                        | unicode ()
-                       | enum#3 EnumVariants
+                       | enum~3 EnumVariants
                        | union UnionVariantsInlineRef
                        | tuple UnnamedFieldsInlineRef
                        | struct NamedFieldsInlineRef
@@ -139,10 +138,10 @@ data TyInlineRef       : primitive Primitive
                        | set (InlineRef, Sizing)
                        | map (InlineRef, InlineRef, Sizing)
 
-@mnemonic(book-second-dinner)
-data TyInlineRef1      : primitive Primitive
+@mnemonic `storm-next-america`
+type TyInlineRef1      : primitive Primitive
                        | unicode ()
-                       | enum#3 EnumVariants
+                       | enum~3 EnumVariants
                        | union UnionVariantsInlineRef1
                        | tuple UnnamedFieldsInlineRef1
                        | struct NamedFieldsInlineRef1
@@ -151,10 +150,10 @@ data TyInlineRef1      : primitive Primitive
                        | set (InlineRef1, Sizing)
                        | map (InlineRef1, InlineRef1, Sizing)
 
-@mnemonic(style-demo-absent)
-data TyInlineRef2      : primitive Primitive
+@mnemonic `license-shave-topic`
+type TyInlineRef2      : primitive Primitive
                        | unicode ()
-                       | enum#3 EnumVariants
+                       | enum~3 EnumVariants
                        | union UnionVariantsInlineRef2
                        | tuple UnnamedFieldsInlineRef2
                        | struct NamedFieldsInlineRef2
@@ -163,10 +162,10 @@ data TyInlineRef2      : primitive Primitive
                        | set (InlineRef2, Sizing)
                        | map (InlineRef2, InlineRef2, Sizing)
 
-@mnemonic(race-sherman-textile)
-data TyLibRef          : primitive Primitive
+@mnemonic `philips-nadia-tropic`
+type TyLibRef          : primitive Primitive
                        | unicode ()
-                       | enum#3 EnumVariants
+                       | enum~3 EnumVariants
                        | union UnionVariantsLibRef
                        | tuple UnnamedFieldsLibRef
                        | struct NamedFieldsLibRef
@@ -175,10 +174,10 @@ data TyLibRef          : primitive Primitive
                        | set (LibRef, Sizing)
                        | map (LibRef, LibRef, Sizing)
 
-@mnemonic(carol-passive-lady)
-data TySemId           : primitive Primitive
+@mnemonic `accent-place-cello`
+type TySemId           : primitive Primitive
                        | unicode ()
-                       | enum#3 EnumVariants
+                       | enum~3 EnumVariants
                        | union UnionVariantsSemId
                        | tuple UnnamedFieldsSemId
                        | struct NamedFieldsSemId
@@ -187,86 +186,86 @@ data TySemId           : primitive Primitive
                        | set (SemId, Sizing)
                        | map (SemId, SemId, Sizing)
 
-@mnemonic(ventura-hotel-gamma)
-data TypeFqn           : lib LibName, name TypeName
+@mnemonic `karma-wheel-madrid`
+type TypeFqn           : lib LibName, name TypeName
 
-@mnemonic(kansas-aspect-mercy)
-data TypeInfo          : depth U32
+@mnemonic `jazz-lesson-powder`
+type TypeInfo          : depth U32
                        , ty TySemId
                        , fqn TypeFqn?
                        , item ItemCase?
                        , nested [NestedCase ^ ..0xff]
 
-@mnemonic(grille-classic-precise)
-data TypeLib           : name LibName
+@mnemonic `rover-america-hippie`
+type TypeLib           : name LibName
                        , dependencies {Dependency ^ ..0xff}
                        , externTypes {LibName -> ^ ..0xff {SemId -> TypeName}}
                        , types {TypeName -> ^ 1.. TyLibRef}
 
-@mnemonic(torpedo-accent-silver)
-data TypeLibId         : [Byte ^ 32]
+@mnemonic `siren-lesson-respect`
+type TypeLibId         : [Byte ^ 32]
 
-@mnemonic(sunday-album-honey)
-data TypeName          : Std.AlphaUpperUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
+@mnemonic `martin-next-beatles`
+type TypeName          : Std.AlphaUpperUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
 
-@mnemonic(disco-austria-stadium)
-data TypeSymbol        : id SemId, fqn TypeFqn?
+@mnemonic `prime-dinner-plaster`
+type TypeSymbol        : id SemId, fqn TypeFqn?
 
-@mnemonic(chant-beach-junior)
-data TypeSysId         : [Byte ^ 32]
+@mnemonic `miami-present-chaos`
+type TypeSysId         : [Byte ^ 32]
 
-@mnemonic(doctor-subway-college)
-data TypeSystem        : {SemId -> ^ ..0xffffff TySemId}
+@mnemonic `baggage-swing-rudolf`
+type TypeSystem        : {SemId -> ^ ..0xffffff TySemId}
 
-@mnemonic(santana-tornado-page)
-data UnionVariantsInlineRef : {U8 -> ^ ..0xff VariantInfoInlineRef}
+@mnemonic `erosion-siren-shine`
+type UnionVariantsInlineRef : {U8 -> ^ ..0xff VariantInfoInlineRef}
 
-@mnemonic(france-season-panama)
-data UnionVariantsInlineRef1 : {U8 -> ^ ..0xff VariantInfoInlineRef1}
+@mnemonic `novel-ginger-atlas`
+type UnionVariantsInlineRef1 : {U8 -> ^ ..0xff VariantInfoInlineRef1}
 
-@mnemonic(formula-pogo-soprano)
-data UnionVariantsInlineRef2 : {U8 -> ^ ..0xff VariantInfoInlineRef2}
+@mnemonic `twist-escort-habitat`
+type UnionVariantsInlineRef2 : {U8 -> ^ ..0xff VariantInfoInlineRef2}
 
-@mnemonic(stuart-solid-prince)
-data UnionVariantsLibRef : {U8 -> ^ ..0xff VariantInfoLibRef}
+@mnemonic `young-torpedo-planet`
+type UnionVariantsLibRef : {U8 -> ^ ..0xff VariantInfoLibRef}
 
-@mnemonic(mercury-sport-impact)
-data UnionVariantsSemId : {U8 -> ^ ..0xff VariantInfoSemId}
+@mnemonic `jacob-pump-arsenal`
+type UnionVariantsSemId : {U8 -> ^ ..0xff VariantInfoSemId}
 
-@mnemonic(educate-infant-hammer)
-data UnnamedFieldsInlineRef : [InlineRef ^ 1..0xff]
+@mnemonic `gondola-news-blitz`
+type UnnamedFieldsInlineRef : [InlineRef ^ 1..0xff]
 
-@mnemonic(border-style-select)
-data UnnamedFieldsInlineRef1 : [InlineRef1 ^ 1..0xff]
+@mnemonic `solo-panther-paradox`
+type UnnamedFieldsInlineRef1 : [InlineRef1 ^ 1..0xff]
 
-@mnemonic(exit-clock-galaxy)
-data UnnamedFieldsInlineRef2 : [InlineRef2 ^ 1..0xff]
+@mnemonic `dream-monica-local`
+type UnnamedFieldsInlineRef2 : [InlineRef2 ^ 1..0xff]
 
-@mnemonic(mega-alaska-promise)
-data UnnamedFieldsLibRef : [LibRef ^ 1..0xff]
+@mnemonic `clarion-laura-rent`
+type UnnamedFieldsLibRef : [LibRef ^ 1..0xff]
 
-@mnemonic(freedom-degree-gregory)
-data UnnamedFieldsSemId : [SemId ^ 1..0xff]
+@mnemonic `float-float-uranium`
+type UnnamedFieldsSemId : [SemId ^ 1..0xff]
 
-@mnemonic(address-olivia-repair)
-data Variant           : name VariantName, tag U8
+@mnemonic `oscar-report-austria`
+type Variant           : name VariantName, tag U8
 
-@mnemonic(mercy-joshua-presto)
-data VariantInfoInlineRef : name VariantName, ty InlineRef
+@mnemonic `sandra-freedom-spring`
+type VariantInfoInlineRef : name VariantName, ty InlineRef
 
-@mnemonic(exhibit-manila-ruby)
-data VariantInfoInlineRef1 : name VariantName, ty InlineRef1
+@mnemonic `virgo-divide-monica`
+type VariantInfoInlineRef1 : name VariantName, ty InlineRef1
 
-@mnemonic(screen-aztec-yellow)
-data VariantInfoInlineRef2 : name VariantName, ty InlineRef2
+@mnemonic `limbo-madrid-america`
+type VariantInfoInlineRef2 : name VariantName, ty InlineRef2
 
-@mnemonic(cupid-inside-stock)
-data VariantInfoLibRef : name VariantName, ty LibRef
+@mnemonic `elastic-village-south`
+type VariantInfoLibRef : name VariantName, ty LibRef
 
-@mnemonic(gustav-patron-initial)
-data VariantInfoSemId  : name VariantName, ty SemId
+@mnemonic `kiwi-crater-secret`
+type VariantInfoSemId  : name VariantName, ty SemId
 
-@mnemonic(lotus-jacob-fantasy)
-data VariantName       : Std.AlphaLowerUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
+@mnemonic `cobra-english-pizza`
+type VariantName       : Std.AlphaLowerUnderscore, [Std.AlphaNumUnderscore ^ ..0x63]
 
 
