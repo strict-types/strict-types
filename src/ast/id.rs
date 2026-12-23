@@ -54,7 +54,7 @@ pub struct SemId(
 
 impl Default for SemId {
     /// Default implementation returns semantic id of a Unit type.
-    fn default() -> Self { Ty::<SemId>::UNIT.sem_id_unnamed() }
+    fn default() -> Self { Self::UNIT }
 }
 
 impl DisplayBaid64 for SemId {
@@ -77,29 +77,58 @@ impl_try_from_stringly_standard!(SemId);
 impl_into_stringly_standard!(SemId);
 
 pub const SEM_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:typ:v01";
+pub(crate) const SEM_ID_TAG_MID: [u8; 64] = [
+    0x43, 0x1c, 0x70, 0x15, 0xc5, 0x87, 0xae, 0x05, 0x99, 0x39, 0xa7, 0x75, 0xca, 0x37, 0x84, 0xad,
+    0x62, 0xb1, 0x74, 0xa7, 0x61, 0xd5, 0x58, 0xa4, 0xbe, 0x14, 0x19, 0x2f, 0x41, 0x66, 0xa1, 0xd8,
+    0x43, 0x1c, 0x70, 0x15, 0xc5, 0x87, 0xae, 0x05, 0x99, 0x39, 0xa7, 0x75, 0xca, 0x37, 0x84, 0xad,
+    0x62, 0xb1, 0x74, 0xa7, 0x61, 0xd5, 0x58, 0xa4, 0xbe, 0x14, 0x19, 0x2f, 0x41, 0x66, 0xa1, 0xd8,
+];
 
 impl SemId {
-    pub fn unit() -> Self { SemId::default() }
+    pub const UNIT: Self = Self(Bytes32::from_array([
+        0xd8, 0x3f, 0xbe, 0xe0, 0x2f, 0x0d, 0xe5, 0xb4, 0x6c, 0xf8, 0x0f, 0xe1, 0x1e, 0xf7, 0xfd,
+        0xf0, 0x61, 0xc7, 0x8d, 0x97, 0x5d, 0x31, 0xad, 0xe9, 0xee, 0xa2, 0xbc, 0x40, 0x99, 0x33,
+        0x9e, 0x6c,
+    ]));
+    pub const BYTE: Self = Self(Bytes32::from_array([
+        0x1c, 0xab, 0xbf, 0xc3, 0xd8, 0x26, 0xc0, 0xbf, 0xd1, 0xe9, 0x77, 0x0a, 0x88, 0x9e, 0xfa,
+        0xcc, 0x8b, 0x67, 0x16, 0xad, 0x01, 0x4a, 0x3e, 0xec, 0x10, 0xb6, 0x59, 0x15, 0x30, 0x22,
+        0x90, 0x42,
+    ]));
+    pub const U8: Self = Self(Bytes32::from_array([
+        0x77, 0xf0, 0xd0, 0x7d, 0xcc, 0xb3, 0xbb, 0x52, 0xa4, 0x83, 0xde, 0x90, 0xc1, 0xe8, 0x52,
+        0x8e, 0xa0, 0x4e, 0x04, 0x0c, 0x04, 0x17, 0x82, 0x53, 0x41, 0x1c, 0x82, 0x1e, 0x21, 0x37,
+        0x8f, 0x63,
+    ]));
+    pub const UNICODE: Self = Self(Bytes32::from_array([
+        0xfb, 0xa9, 0x58, 0x72, 0x1a, 0x3d, 0x33, 0x54, 0x06, 0xb3, 0x68, 0xc3, 0x6f, 0x5a, 0x82,
+        0x79, 0x09, 0x60, 0xcc, 0xe2, 0x39, 0xfe, 0xbc, 0xaf, 0xe1, 0x89, 0xba, 0x98, 0x39, 0xd5,
+        0xda, 0x78,
+    ]));
+
+    #[inline]
+    pub const fn unit() -> Self { Self::UNIT }
 
     pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
 }
 
 impl TypeRef for SemId {
-    fn is_unicode_char(&self) -> bool { Self::unicode_char() == *self }
-    fn is_byte(&self) -> bool { Self::byte() == *self || Ty::<Self>::U8.sem_id_unnamed() == *self }
+    #[inline]
+    fn is_unicode_char(&self) -> bool { Self::UNICODE == *self }
+    #[inline]
+    fn is_byte(&self) -> bool { Self::BYTE == *self || Self::U8 == *self }
 }
 
 impl PrimitiveRef for SemId {
-    fn byte() -> Self { Ty::<Self>::BYTE.sem_id_unnamed() }
-    fn unicode_char() -> Self { Ty::<Self>::UNICODE.sem_id_unnamed() }
+    #[inline]
+    fn byte() -> Self { Self::BYTE }
+    #[inline]
+    fn unicode_char() -> Self { Self::UNICODE }
 }
 
 impl<Ref: TypeRef + SemCommit> Ty<Ref> {
     pub(crate) fn sem_id_inner(&self, name: Option<&TypeName>) -> SemId {
-        let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
-        let mut hasher = sha2::Sha256::new();
-        hasher.commit_consume(tag);
-        hasher.commit_consume(tag);
+        let mut hasher = sha2::Sha256::new_with_prefix(SEM_ID_TAG_MID);
         if let Some(name) = name {
             name.sem_commit(&mut hasher);
         }
@@ -269,5 +298,12 @@ mod test {
     #[test]
     fn byte() {
         assert!(Ty::<SemId>::Primitive(Primitive::BYTE).is_byte());
+        let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
+        assert_eq!(&SEM_ID_TAG_MID[..32], tag.as_slice());
+        assert_eq!(&SEM_ID_TAG_MID[32..], tag.as_slice());
+        assert_eq!(SemId::UNIT, Ty::<SemId>::UNIT.sem_id_unnamed());
+        assert_eq!(SemId::BYTE, Ty::<SemId>::BYTE.sem_id_unnamed());
+        assert_eq!(SemId::U8, Ty::<SemId>::U8.sem_id_unnamed());
+        assert_eq!(SemId::UNICODE, Ty::<SemId>::UNICODE.sem_id_unnamed());
     }
 }

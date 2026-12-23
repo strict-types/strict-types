@@ -23,7 +23,6 @@
 
 //! Checks strict values against provided strict type specification.
 
-use amplify::Wrapper;
 use amplify::ascii::{AsciiError, AsciiStr};
 use amplify::confined::{ConfinedAsciiError, NonEmptyOrdSet};
 use indexmap::IndexMap;
@@ -136,12 +135,8 @@ impl SymbolicSys {
 }
 
 impl TypeSystem {
-    pub fn find(&self, sem_id: SemId) -> Option<&Ty<SemId>> {
-        self.as_inner()
-            .iter()
-            .find(|(my_id, _)| **my_id == sem_id)
-            .map(|(_, ty)| ty)
-    }
+    #[inline]
+    pub fn find(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.get(sem_id) }
 
     pub fn typify(&self, val: StrictVal, sem_id: SemId) -> Result<TypedVal, Error> {
         let spec = TypeSpec::from(sem_id);

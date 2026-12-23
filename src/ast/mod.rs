@@ -28,6 +28,7 @@ mod iter;
 mod encoding;
 mod translate;
 
+pub(crate) use id::SEM_ID_TAG_MID;
 pub use id::{SEM_ID_TAG, SemCommit, SemId};
 pub use iter::{CheckError, IntoIter, Iter};
 pub use path::{Path, PathError, Step};

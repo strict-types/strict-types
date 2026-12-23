@@ -27,7 +27,7 @@ mod id;
 mod symbols;
 mod iter;
 
-pub use id::TypeSysId;
+pub use id::{TYPESYS_ID_TAG, TypeSysId};
 pub use iter::{NestedCase, TypeInfo, TypeTree, TypeTreeIter};
 pub use symbols::{SymbolicSys, Symbols};
 pub use translate::{Error, SystemBuilder, TypeSymbol};

@@ -46,6 +46,7 @@ pub struct LibBuilder {
     pub(super) known_libs: HashMap<Dependency, Option<HashSet<SemId>>>,
     pub(super) extern_types: BTreeMap<LibName, BTreeMap<SemId, TypeName>>,
     pub(super) types: IndexMap<TypeName, Ty<TranspileRef>>,
+    extern_cache: BTreeMap<(LibName, TypeName), SymbolRef>,
     last_compiled: Option<TranspileRef>,
 }
 
@@ -60,6 +61,7 @@ impl LibBuilder {
             known_libs: known_libs.into_iter().map(|dep| (dep, None)).collect(),
             types: Default::default(),
             extern_types: Default::default(),
+            extern_cache: Default::default(),
             last_compiled: None,
         }
     }
@@ -76,6 +78,7 @@ impl LibBuilder {
                 .collect(),
             types: Default::default(),
             extern_types: Default::default(),
+            extern_cache: Default::default(),
             last_compiled: None,
         }
     }
@@ -127,6 +130,14 @@ impl BuilderParent for LibBuilder {
             lib => {
                 let lib_name = libname!(lib);
                 let ty_name = name.expect("external embedded unnamed type");
+                let cache_key = (lib_name.clone(), ty_name.clone());
+                if let Some(cached) = self.extern_cache.get(&cache_key).cloned() {
+                    self.extern_types
+                        .entry(lib_name)
+                        .or_default()
+                        .insert(cached.sem_id, ty_name);
+                    return (self, TranspileRef::Extern(cached));
+                }
                 let lib_id = self
                     .known_libs
                     .keys()
@@ -139,9 +150,11 @@ impl BuilderParent for LibBuilder {
                     known_libs: self.known_libs.clone(),
                     extern_types: Default::default(),
                     types: Default::default(),
+                    extern_cache: core::mem::take(&mut self.extern_cache),
                     last_compiled: None,
                 };
                 subbuilder = val.strict_build(subbuilder).expect("in-memory encoding");
+                self.extern_cache = core::mem::take(&mut subbuilder.extern_cache);
                 let _ = subbuilder.last_compiled.take().unwrap_or_else(|| {
                     panic!(
                         "no type found after strict encoding procedure for `{lib_name}.{ty_name}`"
@@ -173,6 +186,7 @@ impl BuilderParent for LibBuilder {
                     .sem_id_named(&ty_name);
 
                 let r = SymbolRef::with(lib_name.clone(), ty_name.clone(), lib_id, sem_id);
+                self.extern_cache.insert(cache_key, r.clone());
                 self.extern_types
                     .entry(lib_name)
                     .or_default()

@@ -28,7 +28,7 @@ use amplify::confined::{Confined, NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyO
 use sha2::Digest;
 
 use super::{LibBuilder, SymbolContext};
-use crate::ast::{PrimitiveRef, SEM_ID_TAG, SemCommit};
+use crate::ast::{PrimitiveRef, SEM_ID_TAG_MID, SemCommit};
 use crate::typelib::{CompileError, ExternRef, NestedContext, SymbolError, TypeIndex, TypeMap};
 use crate::{
     CommitConsume, DecodeError, Dependency, IoError, LIB_EMBEDDED, LibName, LibRef, ReadRaw,
@@ -339,10 +339,7 @@ pub(crate) fn transpile_ty_sem_id_named(
     name: &TypeName,
     index: &TypeIndex,
 ) -> Option<SemId> {
-    let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
-    let mut hasher = sha2::Sha256::new();
-    hasher.commit_consume(tag);
-    hasher.commit_consume(tag);
+    let mut hasher = sha2::Sha256::new_with_prefix(SEM_ID_TAG_MID);
     name.sem_commit(&mut hasher);
     commit_transpile_ty(ty, index, &mut hasher)?;
     Some(SemId::from_byte_array(hasher.finalize()))

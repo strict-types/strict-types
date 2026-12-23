@@ -31,31 +31,77 @@ use amplify::confined::{self, MediumOrdSet, SmallOrdSet};
 
 use crate::typesys::{SymTy, TypeFqn, TypeSymbol, TypeSysId, TypeTree, translate};
 use crate::typify::TypeSpec;
-use crate::{Dependency, STRICT_TYPES_LIB, SemId, Translate, Ty, TypeSystem};
+use crate::{
+    DecodeError, Dependency, ReadRaw, STRICT_TYPES_LIB, SemId, StrictDecode, Translate, Ty,
+    TypeSystem,
+};
 
-#[derive(Clone, Eq, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 #[derive(
     StrictType,
     StrictDumb,
     StrictEncode,
-    StrictDecode,
     StrictSerialize,
     StrictDeserialize
 )]
 #[strict_type(lib = STRICT_TYPES_LIB, max_len = confined::U24MAX, crate)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", derive(Serialize))]
 pub struct Symbols {
     libs: SmallOrdSet<Dependency>,
     symbols: MediumOrdSet<TypeSymbol>,
+    #[strict_type(skip)]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    by_fqn: BTreeMap<TypeFqn, SemId>,
+}
+
+impl PartialEq for Symbols {
+    fn eq(&self, other: &Self) -> bool { self.libs == other.libs && self.symbols == other.symbols }
+}
+impl Eq for Symbols {}
+
+impl StrictDecode for Symbols {
+    fn strict_decode(reader: &mut impl ReadRaw) -> Result<Self, DecodeError> {
+        let libs = SmallOrdSet::<Dependency>::strict_decode(reader)?;
+        let symbols = MediumOrdSet::<TypeSymbol>::strict_decode(reader)?;
+        Ok(Self::from_parts(libs, symbols))
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Symbols {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct SymbolsHelper {
+            libs: SmallOrdSet<Dependency>,
+            symbols: MediumOrdSet<TypeSymbol>,
+        }
+        let helper = SymbolsHelper::deserialize(deserializer)?;
+        Ok(Self::from_parts(helper.libs, helper.symbols))
+    }
 }
 
 impl Symbols {
+    fn from_parts(libs: SmallOrdSet<Dependency>, symbols: MediumOrdSet<TypeSymbol>) -> Self {
+        let mut by_fqn = BTreeMap::new();
+        for sym in &symbols {
+            if let Some(fqn) = &sym.fqn {
+                by_fqn.insert(fqn.clone(), sym.id);
+            }
+        }
+        Self {
+            libs,
+            symbols,
+            by_fqn,
+        }
+    }
+
     pub(crate) fn with(
         libs: impl IntoIterator<Item = Dependency>,
     ) -> Result<Self, confined::Error> {
         Ok(Self {
             libs: SmallOrdSet::try_from_iter(libs)?,
             symbols: empty!(),
+            by_fqn: BTreeMap::new(),
         })
     }
 
@@ -66,7 +112,7 @@ impl Symbols {
     ) -> Result<(), translate::Error> {
         let sym = TypeSymbol {
             id: sem_id,
-            fqn: orig,
+            fqn: orig.clone(),
         };
         if let Some(present) = self.symbols.get(&sym) {
             return Err(translate::Error::RepeatedType {
@@ -75,21 +121,23 @@ impl Symbols {
             });
         }
         self.symbols.push(sym)?;
+        if let Some(fqn) = orig {
+            self.by_fqn.insert(fqn, sem_id);
+        }
         Ok(())
     }
 
     pub fn get(&self, spec: impl Into<TypeFqn>) -> Option<&SemId> {
         let needle = spec.into();
-        self.symbols
-            .iter()
-            .find(|fqid| fqid.fqn.as_ref() == Some(&needle))
-            .map(|fqid| &fqid.id)
+        self.by_fqn.get(&needle)
     }
 
     pub fn lookup(&self, sem_id: SemId) -> Option<&TypeFqn> {
         self.symbols
-            .iter()
-            .find(|sym| sym.id == sem_id)
+            .as_unconfined()
+            .range(TypeSymbol::unnamed(sem_id)..)
+            .next()
+            .filter(|sym| sym.id == sem_id)
             .and_then(|sym| sym.fqn.as_ref())
     }
 }
@@ -240,3 +288,46 @@ impl crate::StrictArmor for SymbolicSys {
 }
 #[cfg(feature = "armor")]
 crate::util::strict_armor::impl_ascii_armor!(SymbolicSys);
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::stl::{std_stl, strict_types_stl};
+    use crate::{StrictDeserialize, StrictSerialize, SystemBuilder};
+
+    #[test]
+    fn indexed_symbol_lookup_survives_strict_and_serde_roundtrips() {
+        let sys = SystemBuilder::new()
+            .import(strict_types_stl())
+            .unwrap()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let dep_id = *sys.resolve("StrictTypes.Dependency").unwrap();
+        assert_eq!(
+            sys.lookup(dep_id),
+            Some(&TypeFqn::from("StrictTypes.Dependency"))
+        );
+        assert_eq!(sys.as_types().find(dep_id), sys.get(dep_id));
+
+        let raw = sys.to_strict_serialized().unwrap();
+        let decoded = SymbolicSys::from_strict_serialized(raw).unwrap();
+        assert_eq!(decoded.resolve("StrictTypes.Dependency"), Some(&dep_id));
+        assert_eq!(
+            decoded.lookup(dep_id),
+            Some(&TypeFqn::from("StrictTypes.Dependency"))
+        );
+
+        #[cfg(feature = "serde")]
+        {
+            let json = serde_json::to_string(&sys).unwrap();
+            let from_json: SymbolicSys = serde_json::from_str(&json).unwrap();
+            assert_eq!(from_json.resolve("StrictTypes.Dependency"), Some(&dep_id));
+            assert_eq!(
+                from_json.lookup(dep_id),
+                Some(&TypeFqn::from("StrictTypes.Dependency"))
+            );
+        }
+    }
+}
