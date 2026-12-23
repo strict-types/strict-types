@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Cryptographic semantic type identifier ([`SemId`]) and tagged-SHA256 commitment trait
+//! ([`SemCommit`]).
+
 use core::fmt::{self, Display, Formatter};
 use core::hash::Hash;
 use core::str::FromStr;
@@ -76,6 +79,8 @@ impl Display for SemId {
 impl_try_from_stringly_standard!(SemId);
 impl_into_stringly_standard!(SemId);
 
+/// Domain-separation tag (`"urn:ubideco:strict-types:typ:v01"`) used in SHA-256 midstate hashing
+/// of [`SemId`] commitments.
 pub const SEM_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:typ:v01";
 pub(crate) const SEM_ID_TAG_MID: [u8; 64] = [
     0x43, 0x1c, 0x70, 0x15, 0xc5, 0x87, 0xae, 0x05, 0x99, 0x39, 0xa7, 0x75, 0xca, 0x37, 0x84, 0xad,
@@ -85,30 +90,36 @@ pub(crate) const SEM_ID_TAG_MID: [u8; 64] = [
 ];
 
 impl SemId {
+    /// Precomputed [`SemId`] of the anonymous [`Ty::UNIT`] (`()`) primitive.
     pub const UNIT: Self = Self(Bytes32::from_array([
         0xd8, 0x3f, 0xbe, 0xe0, 0x2f, 0x0d, 0xe5, 0xb4, 0x6c, 0xf8, 0x0f, 0xe1, 0x1e, 0xf7, 0xfd,
         0xf0, 0x61, 0xc7, 0x8d, 0x97, 0x5d, 0x31, 0xad, 0xe9, 0xee, 0xa2, 0xbc, 0x40, 0x99, 0x33,
         0x9e, 0x6c,
     ]));
+    /// Precomputed [`SemId`] of the anonymous [`Ty::BYTE`] (`Byte`) primitive.
     pub const BYTE: Self = Self(Bytes32::from_array([
         0x1c, 0xab, 0xbf, 0xc3, 0xd8, 0x26, 0xc0, 0xbf, 0xd1, 0xe9, 0x77, 0x0a, 0x88, 0x9e, 0xfa,
         0xcc, 0x8b, 0x67, 0x16, 0xad, 0x01, 0x4a, 0x3e, 0xec, 0x10, 0xb6, 0x59, 0x15, 0x30, 0x22,
         0x90, 0x42,
     ]));
+    /// Precomputed [`SemId`] of the anonymous [`Ty::U8`] (`U8`) primitive.
     pub const U8: Self = Self(Bytes32::from_array([
         0x77, 0xf0, 0xd0, 0x7d, 0xcc, 0xb3, 0xbb, 0x52, 0xa4, 0x83, 0xde, 0x90, 0xc1, 0xe8, 0x52,
         0x8e, 0xa0, 0x4e, 0x04, 0x0c, 0x04, 0x17, 0x82, 0x53, 0x41, 0x1c, 0x82, 0x1e, 0x21, 0x37,
         0x8f, 0x63,
     ]));
+    /// Precomputed [`SemId`] of the anonymous [`Ty::UNICODE`] (`Unicode`) character type.
     pub const UNICODE: Self = Self(Bytes32::from_array([
         0xfb, 0xa9, 0x58, 0x72, 0x1a, 0x3d, 0x33, 0x54, 0x06, 0xb3, 0x68, 0xc3, 0x6f, 0x5a, 0x82,
         0x79, 0x09, 0x60, 0xcc, 0xe2, 0x39, 0xfe, 0xbc, 0xaf, 0xe1, 0x89, 0xba, 0x98, 0x39, 0xd5,
         0xda, 0x78,
     ]));
 
+    /// Returns [`SemId::UNIT`], the semantic ID of the unit (`()`) primitive.
     #[inline]
     pub const fn unit() -> Self { Self::UNIT }
 
+    /// Wraps a raw 32-byte digest into a [`SemId`].
     pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
 }
 
@@ -138,6 +149,8 @@ impl<Ref: TypeRef + SemCommit> Ty<Ref> {
 }
 
 impl Ty<SemId> {
+    /// Computes the [`SemId`] of an unnamed (inline/embedded) type, unwrapping 1-tuples so
+    /// anonymous 1-tuples share the semantic ID of their inner type.
     pub fn sem_id_unnamed(&self) -> SemId {
         // For unnamed 1-tuples we must not produce a new sem id
         if let Some(inner) = self.as_wrapped_ty() {
@@ -149,7 +162,9 @@ impl Ty<SemId> {
 }
 
 impl<Ref: LibSubref> Ty<Ref> {
+    /// Computes the [`SemId`] of a named type (`name` committed before the [`Ty`] structure).
     pub fn sem_id_named(&self, name: &TypeName) -> SemId { self.sem_id_inner(Some(name)) }
+    /// Computes the [`SemId`] of an unnamed inline type, unwrapping 1-tuples.
     pub fn sem_id_unnamed(&self) -> SemId {
         // For unnamed 1-tuples we must not produce a new sem id
         if let Some(inner) = self.as_wrapped_ty() {
@@ -159,7 +174,9 @@ impl<Ref: LibSubref> Ty<Ref> {
     }
 }
 
+/// Deterministic cryptographic commitment encoding into a [`CommitConsume`] digest state.
 pub trait SemCommit {
+    /// Feeds the canonical semantic commitment representation of `self` into `hasher`.
     fn sem_commit(&self, hasher: &mut impl CommitConsume);
 }
 

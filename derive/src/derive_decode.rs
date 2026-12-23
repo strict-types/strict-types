@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Code generation for `#[derive(StrictDecode)]`.
+
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use syn::{Error, Path, Result};
 

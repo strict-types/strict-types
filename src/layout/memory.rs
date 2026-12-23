@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Flat depth-annotated [`MemoryLayout`] representation derived from a [`TypeTree`].
+
 #[cfg(feature = "vesper")]
 use alloc::boxed::Box;
 #[cfg(feature = "vesper")]
@@ -33,6 +35,8 @@ use super::vesper::TypeVesper;
 use crate::STRICT_TYPES_LIB;
 use crate::typesys::{TypeInfo, TypeTree};
 
+/// Flattened depth-first structural layout of a strict type within a
+/// [`SymbolicSys`](crate::SymbolicSys).
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
@@ -72,6 +76,7 @@ impl core::fmt::Display for MemoryLayout {
 impl MemoryLayout {
     fn new() -> Self { Self { items: empty!() } }
 
+    /// Reconstructs the hierarchical [`TypeVesper`] tree expression for this layout.
     #[cfg(feature = "vesper")]
     pub fn to_vesper(&self) -> TypeVesper {
         let mut root = None;

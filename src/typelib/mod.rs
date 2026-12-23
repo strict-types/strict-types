@@ -21,6 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Strict type libraries: Rust-to-AST transpilation ([`LibBuilder`]), symbolic libraries
+//! ([`SymbolicLib`]), compiled libraries ([`TypeLib`], [`TypeLibId`]), and `.sty`/`.stl`/`.sta`
+//! serialization.
+
 mod id;
 mod type_lib;
 mod compile;

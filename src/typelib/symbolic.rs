@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Symbolic type libraries ([`SymbolicLib`]), symbolic type references ([`SymbolRef`],
+//! [`TranspileRef`]), and two-way conversion with compiled [`TypeLib`]s.
+
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
@@ -38,8 +41,12 @@ use crate::{
     TypeLibId, TypeName, TypeRef, WriteRaw,
 };
 
+/// Map of external library names to the `SemId -> TypeName` table of types imported from each
+/// dependency.
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
 
+/// Symbolic strict type library preserving human-readable [`TypeName`] and [`SymbolRef`]
+/// references prior to (or reconstructed from) [`TypeLib`] compilation.
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[derive(
     StrictType,
@@ -55,9 +62,13 @@ pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
     serde(rename_all = "camelCase")
 )]
 pub struct SymbolicLib {
+    /// Symbolic name of this library.
     name: LibName,
+    /// Set of external library [`Dependency`] records used by this library.
     dependencies: TinyOrdSet<Dependency>,
+    /// External types imported per dependency library.
     extern_types: ExternTypes,
+    /// Exported [`TypeName`] definitions referencing subtypes via [`TranspileRef`].
     types: NonEmptyOrdMap<TypeName, Ty<TranspileRef>>,
 }
 
@@ -88,6 +99,8 @@ impl StrictDumb for SymbolicLib {
     }
 }
 
+/// Fully qualified symbolic reference to an external type (`LibName.TypeName` paired with
+/// [`TypeLibId`] and [`SemId`]).
 #[derive(Clone, Eq, PartialEq, Debug, Display)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
@@ -98,13 +111,18 @@ impl StrictDumb for SymbolicLib {
     serde(rename_all = "camelCase")
 )]
 pub struct SymbolRef {
+    /// Symbolic name of the external library.
     pub lib_name: LibName,
+    /// Symbolic name of the referenced type within `lib_name`.
     pub ty_name: TypeName,
+    /// Cryptographic [`TypeLibId`] of the external library.
     pub lib_id: TypeLibId,
+    /// Cryptographic [`SemId`] of the referenced type.
     pub sem_id: SemId,
 }
 
 impl SymbolRef {
+    /// Constructs a [`SymbolRef`] from library/type names and their cryptographic IDs.
     pub fn with(
         lib_name: LibName,
         ty_name: TypeName,
@@ -124,15 +142,19 @@ impl From<SymbolRef> for ExternRef {
     fn from(r: SymbolRef) -> Self { ExternRef::with(r.lib_id, r.sem_id) }
 }
 
+/// Subtype reference used during Rust-to-strict-AST transpilation and inside [`SymbolicLib`].
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { Self::Named(strict_dumb!()) }, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum TranspileRef {
+    /// Anonymous inline [`Ty`] expression.
     #[from(Ty<TranspileRef>)]
     Embedded(Box<Ty<TranspileRef>>),
+    /// Local type within the same library referenced by [`TypeName`].
     #[from]
     Named(TypeName),
+    /// External type from an imported library referenced by [`SymbolRef`].
     Extern(SymbolRef),
 }
 
@@ -241,6 +263,7 @@ impl StrictDumb for Box<Ty<TranspileRef>> {
 }
 
 impl TranspileRef {
+    /// Returns an embedded [`Ty::UNIT`] (`()`) [`TranspileRef`].
     pub fn unit() -> Self { Ty::UNIT.into() }
 }
 
@@ -390,12 +413,16 @@ impl Display for TranspileRef {
     }
 }
 
+/// Error returned by [`LibBuilder::compile_symbols`] when validating transpiled types and
+/// dependencies.
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum TranspileError {
     /// type `{unknown}` referenced inside `{within}` is not known.
     UnknownType {
+        /// Unresolved [`TypeName`].
         unknown: TypeName,
+        /// Enclosing [`Ty`] expression that referenced `unknown`.
         within: Ty<TranspileRef>,
     },
 
@@ -416,6 +443,7 @@ pub enum TranspileError {
 }
 
 impl LibBuilder {
+    /// Validates all transpiled types and external dependencies, producing a [`SymbolicLib`].
     pub fn compile_symbols(self) -> Result<SymbolicLib, TranspileError> {
         assert!(
             !self.types.is_empty(),
@@ -491,10 +519,13 @@ impl LibBuilder {
         })
     }
 
+    /// Transpiles symbols and compiles this builder directly into a [`TypeLib`].
     pub fn compile(self) -> Result<TypeLib, CompileError> { self.compile_symbols()?.compile() }
 }
 
 impl SymbolicLib {
+    /// Computes the [`TypeIndex`] (`TypeName -> SemId`) for all acyclic types in this symbolic
+    /// library.
     pub fn type_ids(&self) -> TypeIndex {
         fn resolve_one(
             name: &TypeName,
@@ -531,6 +562,8 @@ impl SymbolicLib {
         index
     }
 
+    /// Compiles this [`SymbolicLib`] into a [`TypeLib`], resolving all local [`TypeName`]s to
+    /// [`SemId`]s and enforcing inline nesting bounds.
     pub fn compile(self) -> Result<TypeLib, CompileError> {
         #[allow(clippy::too_many_arguments)]
         fn compile_one(
@@ -626,6 +659,8 @@ impl SymbolicLib {
 }
 
 impl TypeLib {
+    /// Reconstructs a [`SymbolicLib`] from this compiled [`TypeLib`] using its exported type names
+    /// and `extern_types` table.
     pub fn to_symbolic(&self) -> Result<SymbolicLib, SymbolError> {
         let lib_index = self
             .dependencies

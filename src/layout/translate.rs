@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Translation of [`TypeInfo`] nodes into Vesper [`TypeVesper`] expressions.
+
 use alloc::string::ToString;
 
 use amplify::confined::Confined;

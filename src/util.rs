@@ -21,6 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Supporting utility types: collection [`Sizing`] bounds, enum/union [`Variant`] descriptors,
+//! [`StlFormat`] CLI helpers, Semantic Versioning ([`SemVer`]), [`Urn`] identifiers, and ASCII
+//! armoring ([`strict_armor`]).
+
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -35,47 +39,63 @@ use crate::stl::AlphaNumDash;
 use crate::typelib::TypeLibId;
 use crate::{IDENT_MAX_LEN, STRICT_TYPES_LIB, SemId, VariantName};
 
+/// Inclusive element-count bounds (`min..=max`) confining a variable-length strict collection or
+/// string.
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Sizing {
+    /// Minimum required number of elements (inclusive).
     pub min: u64,
+    /// Maximum allowed number of elements (inclusive).
     pub max: u64,
 }
 impl_strict_struct!(Sizing, STRICT_TYPES_LIB; min, max);
 
 impl Sizing {
+    /// Sizing for collections with `0..=255` (`u8::MAX`) elements.
     pub const U8: Sizing = Sizing {
         min: 0,
         max: u8::MAX as u64,
     };
 
+    /// Sizing for collections with `0..=65_535` (`u16::MAX`) elements.
     pub const U16: Sizing = Sizing {
         min: 0,
         max: u16::MAX as u64,
     };
 
+    /// Sizing for non-empty collections with `1..=255` (`u8::MAX`) elements.
     pub const U8_NONEMPTY: Sizing = Sizing {
         min: 1,
         max: u8::MAX as u64,
     };
 
+    /// Sizing for non-empty collections with `1..=65_535` (`u16::MAX`) elements.
     pub const U16_NONEMPTY: Sizing = Sizing {
         min: 1,
         max: u16::MAX as u64,
     };
 
+    /// Constructs a [`Sizing`] with inclusive `[min, max]` bounds.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `min > max`.
     #[inline]
     pub const fn new(min: u64, max: u64) -> Self {
         assert!(min <= max, "Sizing min must be less than or equal to max");
         Sizing { min, max }
     }
 
+    /// Constructs a fixed-length [`Sizing`] with `min == max == len`.
     #[inline]
     pub const fn fixed(len: u64) -> Self { Sizing { min: len, max: len } }
 
+    /// Returns `true` if `min == max`.
     #[inline]
     pub const fn is_fixed(&self) -> bool { self.min == self.max }
 
+    /// Returns `true` if `len` lies within `self.min..=self.max`.
     #[inline]
     pub const fn check(&self, len: usize) -> bool {
         let len = len as u64;
@@ -95,9 +115,15 @@ impl Display for Sizing {
     }
 }
 
+/// Variant descriptor pairing a [`VariantName`] with its `u8` tag discriminant in an enum or
+/// union.
+///
+/// Ordered lexicographically by `(tag, name)`.
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 pub struct Variant {
+    /// Strict identifier of the variant.
     pub name: VariantName,
+    /// Numeric 1-byte discriminant tag (`0..=255`).
     pub tag: u8,
 }
 impl_strict_struct!(Variant, STRICT_TYPES_LIB; name, tag);
@@ -170,9 +196,11 @@ mod _serde {
 }
 
 impl Variant {
+    /// Constructs a [`Variant`] with `tag` and `name`.
     #[inline]
     pub const fn named(tag: u8, name: VariantName) -> Variant { Variant { name, tag } }
 
+    /// Returns the canonical `Option::None` variant (`none` with tag `0`).
     #[inline]
     pub const fn none() -> Variant {
         Variant {
@@ -181,6 +209,7 @@ impl Variant {
         }
     }
 
+    /// Returns the canonical `Option::Some` variant (`some` with tag `1`).
     #[inline]
     pub const fn some() -> Variant {
         Variant {
@@ -209,16 +238,21 @@ impl Display for Variant {
     }
 }
 
+/// Error returned when parsing an unrecognized strict type library serialization format extension.
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display("unknown name for the file format '{0}'")]
 pub struct UnknownFormat(String);
 
+/// Serialization format for strict type library (`.sty`, `.stl`, `.sta`) files.
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display)]
 pub enum StlFormat {
+    /// Human-readable symbolic strict type source format (`.sty`).
     #[display("sty")]
     Source,
+    /// Deterministic binary strict-encoded library format (`.stl`).
     #[display("stl")]
     Binary,
+    /// Base64 ASCII-armored strict type library format (`.sta`).
     #[cfg(feature = "armor")]
     #[display("sta")]
     Armored,
@@ -240,6 +274,8 @@ impl FromStr for StlFormat {
 impl_try_from_stringly_standard!(StlFormat);
 impl_into_stringly_standard!(StlFormat);
 
+/// Parses CLI arguments (`[--sty|--stl|--sta] [dir]`) used by strict type library generator
+/// binaries.
 #[cfg(feature = "std")]
 pub fn parse_args() -> (StlFormat, Option<String>) {
     let args: Vec<String> = std::env::args().collect();
@@ -257,6 +293,8 @@ pub fn parse_args() -> (StlFormat, Option<String>) {
     (format, dir)
 }
 
+/// Validated non-empty ASCII identifier (`[0-9A-Za-z-]`, up to [`IDENT_MAX_LEN`] chars) used in
+/// [`SemVer`] pre-release and build metadata segments.
 #[derive(
     Wrapper, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From
 )]
@@ -272,6 +310,7 @@ pub fn parse_args() -> (StlFormat, Option<String>) {
 pub struct SemVerIdent(NonEmptyAscii<IDENT_MAX_LEN, AlphaNumDash, AlphaNumDash>);
 
 impl SemVerIdent {
+    /// Returns the identifier as a `&str` slice.
     pub fn as_str(&self) -> &str { self.0.as_str() }
 }
 
@@ -281,13 +320,16 @@ impl FromStr for SemVerIdent {
     fn from_str(s: &str) -> Result<Self, Self::Err> { NonEmptyAscii::from_str(s).map(Self) }
 }
 
+/// Dot-separated identifier within a [`SemVer`] pre-release tag (`-alpha.1`).
 #[derive(Clone, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { PreFragment::Digits(1) }, crate)]
 #[display(inner)]
 pub enum PreFragment {
+    /// Alphanumeric or hyphenated pre-release identifier.
     #[from]
     Ident(SemVerIdent),
+    /// Numeric pre-release identifier (without leading zeroes).
     #[from]
     Digits(u128),
 }
@@ -328,13 +370,16 @@ impl FromStr for PreFragment {
     }
 }
 
+/// Dot-separated identifier within [`SemVer`] build metadata (`+20261223.sha-deadbeef`).
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { BuildFragment::Digits(1) }, crate)]
 #[display(inner)]
 pub enum BuildFragment {
+    /// Alphanumeric or hyphenated build metadata identifier (including zero-padded digit strings).
     #[from]
     Ident(SemVerIdent),
+    /// Non-zero-padded numeric build metadata identifier.
     #[from]
     Digits(u128),
 }
@@ -354,18 +399,26 @@ impl FromStr for BuildFragment {
     }
 }
 
+/// Semantic Version 2.0.0 (`MAJOR.MINOR.PATCH[-pre][+build]`) with `u16` core version numbers.
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 pub struct SemVer {
+    /// Incompatible API major version number.
     pub major: u16,
+    /// Backwards-compatible feature minor version number.
     pub minor: u16,
+    /// Backwards-compatible bugfix patch version number.
     pub patch: u16,
+    /// Optional dot-separated pre-release identifiers.
     pub pre: TinyVec<PreFragment>,
+    /// Optional dot-separated build metadata identifiers.
     pub build: TinyVec<BuildFragment>,
 }
 
 impl SemVer {
+    /// Constructs a release [`SemVer`] (`major.minor.patch`) with empty `pre` and `build`
+    /// metadata.
     pub fn new(major: u16, minor: u16, patch: u16) -> Self {
         SemVer {
             major,
@@ -406,6 +459,7 @@ impl Ord for SemVer {
     }
 }
 
+/// Error returned when parsing a [`SemVer`] or [`PreFragment`] from a string.
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error, From)]
 #[display(doc_comments)]
 pub enum SemVerError {
@@ -415,6 +469,7 @@ pub enum SemVerError {
     /// invalid SemVer numeric component `{0}`.
     InvalidNumber(String),
 
+    /// Invalid ASCII character or length in a pre-release or build metadata fragment.
     #[from]
     #[display(inner)]
     InvalidFragment(ConfinedAsciiError),
@@ -519,19 +574,23 @@ impl Display for SemVer {
     }
 }
 
+/// Uniform Resource Name (`urn:sten:...`) identifying a strict [`TypeLibId`] or [`SemId`].
 #[derive(
     Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From
 )]
 pub enum Urn {
+    /// URN for a compiled strict type library (`urn:sten:lib:<id>`).
     #[from]
     #[display("urn:sten:lib:{0}", alt = "urn:sten:lib:{0:#}")]
     Lib(TypeLibId),
 
+    /// URN for a strict semantic type commitment (`urn:sten:id:<id>`).
     #[from]
     #[display("urn:sten:id:{0}", alt = "urn:sten:id:{0:#}")]
     Type(SemId),
 }
 
+/// ASCII-armored serialization support for strict-serialized artifacts (`armor` feature).
 #[cfg(feature = "armor")]
 pub mod strict_armor {
     use alloc::string::String;
@@ -544,6 +603,7 @@ pub mod strict_armor {
 
     use crate::{DeserializeError, StrictDeserialize, StrictSerialize};
 
+    /// Error returned when decoding or verifying an ASCII-armored strict artifact.
     #[derive(Debug, Display, Error, From)]
     #[display(doc_comments)]
     pub enum StrictArmorError {
@@ -562,7 +622,12 @@ pub mod strict_armor {
         /// Actual id: {actual}.
         ///
         /// Expected id: {expected}.
-        MismatchedId { actual: String, expected: String },
+        MismatchedId {
+            /// Cryptographic ID computed from the decoded payload.
+            actual: String,
+            /// Cryptographic ID declared in the ASCII armor `Id` header.
+            expected: String,
+        },
 
         /// unable to decode the provided ASCII armor. Details: {0}
         #[from]
@@ -572,19 +637,28 @@ pub mod strict_armor {
         #[from(confined::Error)]
         TooLarge,
 
+        /// Underlying ASCII-armor framing or Base64 parse failure.
         #[from]
         #[display(inner)]
         Armor(ArmorParseError),
     }
 
+    /// Trait connecting a [`StrictSerialize`] + [`StrictDeserialize`] artifact with Base64 ASCII
+    /// armoring and `Id`-header verification.
     pub trait StrictArmor: StrictSerialize + StrictDeserialize {
+        /// Cryptographic identifier type verified against the `Id` armor header.
         type Id: Copy + Eq + Debug + Display + FromStr<Err = baid64::Baid64ParseError>;
 
+        /// Title used in `-----BEGIN <PLATE_TITLE>-----` / `-----END <PLATE_TITLE>-----` banners.
         const PLATE_TITLE: &'static str;
 
+        /// Computes the cryptographic identifier of `self`.
         fn armor_id(&self) -> Self::Id;
+        /// Whether to embed an additional checksum header in the armor block.
         fn checksum_armor(&self) -> bool { false }
+        /// Returns extra [`ArmorHeader`] entries to include after the `Id` header.
         fn armor_headers(&self) -> Vec<ArmorHeader> { Vec::new() }
+        /// Validates or extracts metadata from parsed [`ArmorHeader`]s during decoding.
         fn parse_armor_headers(
             &mut self,
             _headers: Vec<ArmorHeader>,

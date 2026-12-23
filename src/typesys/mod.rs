@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Self-contained linked strict type systems ([`TypeSystem`], [`SymbolicSys`], [`TypeSysId`]),
+//! multi-library linking ([`SystemBuilder`]), and depth-first type-tree traversal ([`TypeTree`]).
+
 mod type_sys;
 mod translate;
 mod id;

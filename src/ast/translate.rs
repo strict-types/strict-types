@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Generic AST reference-translation trait ([`Translate`]) converting [`Ty`] trees between
+//! [`TypeRef`] representations.
+
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
@@ -29,11 +32,16 @@ use amplify::confined::Confined;
 use crate::ast::{Field, NamedFields, UnionVariants, UnnamedFields};
 use crate::{Ty, TypeRef};
 
+/// Context-driven fallible conversion of an AST or type reference into target representation `To`.
 pub trait Translate<To: Sized> {
+    /// Immutable lookup context supplied during translation.
     type Context;
+    /// Mutable builder state updated during translation.
     type Builder;
+    /// Error type returned if translation fails.
     type Error;
 
+    /// Translates `self` into `To` using `builder` and `ctx`.
     fn translate(self, builder: &mut Self::Builder, ctx: &Self::Context)
     -> Result<To, Self::Error>;
 }

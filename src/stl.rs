@@ -21,6 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Built-in strict type libraries (`Std` and `StrictTypes`), boolean and sub-byte unsigned integer
+//! enums (`Bool`, `U1`..=`U7`), and `StrictType` implementations for validated ASCII character
+//! sets.
+
 pub use amplify::ascii::{
     Alpha, AlphaDash, AlphaDot, AlphaLower, AlphaLowerDash, AlphaLowerDot, AlphaLowerNum,
     AlphaLowerUnderscore, AlphaNum, AlphaNumDash, AlphaNumDot, AlphaNumUnderscore, AlphaUnderscore,
@@ -45,18 +49,24 @@ use crate::{
     TypeLib, TypeName, TypeSymbol, TypeSysId, TypedWrite, VariantName,
 };
 
+/// Canonical Baid64 [`TypeLibId`](crate::TypeLibId) string of the `Std` standard library.
 pub const LIB_ID_STD: &str =
     "stl:nHpjvt~5-d1OjSeE-JHjMs_3-fDP5oss-r0v5Tin-hiReMJk#giraffe-robert-snake";
+/// Canonical Baid64 [`TypeLibId`](crate::TypeLibId) string of the `StrictTypes` self-describing
+/// schema library.
 pub const LIB_ID_STRICT_TYPES: &str =
     "stl:T0C9bE~G-BSN3LQa-N7k0In7-XJB6p3k-iteVCg9-8EPzRjM#caviar-fortune-wedding";
 
+/// Strict `Std.Bool` two-variant enum (`false = 0`, `true = 1`).
 #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
 #[derive(StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = LIB_NAME_STD, tags = repr, into_u8, try_from_u8, crate)]
 #[repr(u8)]
 pub enum Bool {
+    /// Logical `false` (`0`).
     #[default]
     False = 0,
+    /// Logical `true` (`1`).
     True = 1,
 }
 
@@ -98,14 +108,20 @@ impl StrictType for bool {
 }
 
 macro_rules! impl_u {
-    ($ty:ident, $inner:ty, $( $no:ident )+) => {
+    ($(#[$meta:meta])* $ty:ident, $inner:ty, $first:ident $( $no:ident )+) => {
+        $(#[$meta])*
         #[derive(Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default)]
         #[derive(StrictType, StrictEncode, StrictDecode)]
         #[strict_type(lib = LIB_NAME_STD, tags = repr, into_u8, try_from_u8, crate)]
         #[repr(u8)]
         pub enum $ty {
+            #[doc = concat!("Unsigned sub-byte value `", stringify!($first), "` (default zero).")]
             #[default]
-            $( $no ),+
+            $first,
+            $(
+                #[doc = concat!("Unsigned sub-byte value `", stringify!($no), "`.")]
+                $no
+            ),+
         }
 
         impl StrictType for $inner {
@@ -121,34 +137,55 @@ macro_rules! impl_u {
     }
 }
 
-impl_u!(U1, u1, _0 _1);
-impl_u!(U2, u2, _0 _1 _2 _3);
-impl_u!(U3, u3, _0 _1 _2 _3 _4 _5 _6 _7);
-impl_u!(U4, u4, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9 _10 _11 _12 _13 _14 _15);
-impl_u!(U5, u5, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
-                _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
-                _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
-                _30 _31);
-impl_u!(U6, u6, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
-                _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
-                _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
-                _30 _31 _32 _33 _34 _35 _36 _37 _38 _39
-                _40 _41 _42 _43 _44 _45 _46 _47 _48 _49
-                _50 _51 _52 _53 _54 _55 _56 _57 _58 _59
-                _60 _61 _62 _63);
-impl_u!(U7, u7, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
-                _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
-                _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
-                _30 _31 _32 _33 _34 _35 _36 _37 _38 _39
-                _40 _41 _42 _43 _44 _45 _46 _47 _48 _49
-                _50 _51 _52 _53 _54 _55 _56 _57 _58 _59
-                _60 _61 _62 _63 _64 _65 _66 _67 _68 _69
-                _70 _71 _72 _73 _74 _75 _76 _77 _78 _79
-                _80 _81 _82 _83 _84 _85 _86 _87 _88 _89
-                _90 _91 _92 _93 _94 _95 _96 _97 _98 _99
-                _100 _101 _102 _103 _104 _105 _106 _107 _108 _109
-                _110 _111 _112 _113 _114 _115 _116 _117 _118 _119
-                _120 _121 _122 _123 _124 _125 _126 _127);
+impl_u!(
+    /// 1-bit unsigned integer enum (`0..=1`) in the `Std` library.
+    U1, u1, _0 _1
+);
+impl_u!(
+    /// 2-bit unsigned integer enum (`0..=3`) in the `Std` library.
+    U2, u2, _0 _1 _2 _3
+);
+impl_u!(
+    /// 3-bit unsigned integer enum (`0..=7`) in the `Std` library.
+    U3, u3, _0 _1 _2 _3 _4 _5 _6 _7
+);
+impl_u!(
+    /// 4-bit unsigned integer enum (`0..=15`) in the `Std` library.
+    U4, u4, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9 _10 _11 _12 _13 _14 _15
+);
+impl_u!(
+    /// 5-bit unsigned integer enum (`0..=31`) in the `Std` library.
+    U5, u5, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
+            _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
+            _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
+            _30 _31
+);
+impl_u!(
+    /// 6-bit unsigned integer enum (`0..=63`) in the `Std` library.
+    U6, u6, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
+            _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
+            _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
+            _30 _31 _32 _33 _34 _35 _36 _37 _38 _39
+            _40 _41 _42 _43 _44 _45 _46 _47 _48 _49
+            _50 _51 _52 _53 _54 _55 _56 _57 _58 _59
+            _60 _61 _62 _63
+);
+impl_u!(
+    /// 7-bit unsigned integer enum (`0..=127`) in the `Std` library.
+    U7, u7, _0 _1 _2 _3 _4 _5 _6 _7 _8 _9
+            _10 _11 _12 _13 _14 _15 _16 _17 _18 _19
+            _20 _21 _22 _23 _24 _25 _26 _27 _28 _29
+            _30 _31 _32 _33 _34 _35 _36 _37 _38 _39
+            _40 _41 _42 _43 _44 _45 _46 _47 _48 _49
+            _50 _51 _52 _53 _54 _55 _56 _57 _58 _59
+            _60 _61 _62 _63 _64 _65 _66 _67 _68 _69
+            _70 _71 _72 _73 _74 _75 _76 _77 _78 _79
+            _80 _81 _82 _83 _84 _85 _86 _87 _88 _89
+            _90 _91 _92 _93 _94 _95 _96 _97 _98 _99
+            _100 _101 _102 _103 _104 _105 _106 _107 _108 _109
+            _110 _111 _112 _113 _114 _115 _116 _117 _118 _119
+            _120 _121 _122 _123 _124 _125 _126 _127
+);
 
 impl StrictType for AsciiChar {
     const STRICT_LIB_NAME: &'static str = LIB_NAME_STD;
@@ -475,8 +512,10 @@ fn _std_sym() -> Result<SymbolicLib, TranspileError> {
 
 fn _std_stl() -> Result<TypeLib, CompileError> { _std_sym()?.compile() }
 
+/// Builds and returns the symbolic [`SymbolicLib`] representation of the `Std` standard library.
 pub fn std_sym() -> SymbolicLib { _std_sym().expect("invalid strict type Std library") }
 
+/// Builds and compiles the [`TypeLib`] representation of the `Std` standard library.
 pub fn std_stl() -> TypeLib { _std_stl().expect("invalid strict type Std library") }
 
 fn _strict_types_sym() -> Result<SymbolicLib, TranspileError> {
@@ -499,10 +538,13 @@ fn _strict_types_sym() -> Result<SymbolicLib, TranspileError> {
 }
 fn _strict_types_stl() -> Result<TypeLib, CompileError> { _strict_types_sym()?.compile() }
 
+/// Builds and returns the symbolic [`SymbolicLib`] representation of the `StrictTypes` schema
+/// library.
 pub fn strict_types_sym() -> SymbolicLib {
     _strict_types_sym().expect("invalid strict type StrictTypes library")
 }
 
+/// Builds and compiles the [`TypeLib`] representation of the `StrictTypes` schema library.
 pub fn strict_types_stl() -> TypeLib {
     _strict_types_stl().expect("invalid strict type StrictTypes library")
 }

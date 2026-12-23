@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Compilation of symbolic [`TranspileRef`] ASTs into bounded [`LibRef`] / [`TypeLib`] definitions.
+
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -28,11 +30,15 @@ use alloc::vec::Vec;
 use crate::typelib::{Dependency, ExternTypes, InlineRef, InlineRef1, InlineRef2, LibRef};
 use crate::{LibName, SemId, Translate, TranspileError, TranspileRef, Ty, TypeName};
 
+/// Mapping from exported [`TypeName`]s in a library to their computed [`SemId`] commitments.
 pub type TypeIndex = BTreeMap<TypeName, SemId>;
 
+/// Deprecated alias for [`CompileError`].
 #[deprecated(since = "1.3.0", note = "use CompileError")]
 pub type TranslateError = CompileError;
 
+/// Error returned while compiling a [`SymbolicLib`](crate::SymbolicLib) into a
+/// [`TypeLib`](crate::TypeLib) or mutating a [`TypeLib`](crate::TypeLib).
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum CompileError {
@@ -41,7 +47,9 @@ pub enum CompileError {
 
     /// type `{unknown}` referenced inside `{within}` is not known
     UnknownType {
+        /// Unresolved [`TypeName`].
         unknown: TypeName,
+        /// Enclosing [`Ty`] expression that referenced `unknown`.
         within: Ty<TranspileRef>,
     },
 
@@ -90,10 +98,16 @@ impl From<TranspileError> for CompileError {
     }
 }
 
+/// Builder context tracking inline nesting depth and resolved [`TypeIndex`] entries during
+/// [`SymbolicLib`](crate::SymbolicLib) compilation.
 pub struct NestedContext {
+    /// Top-level [`TypeName`] currently being compiled.
     pub top_name: TypeName,
+    /// Already-compiled [`TypeName`] to [`SemId`] index.
     pub index: TypeIndex,
+    /// Imported external types referenced by the library.
     pub extern_types: ExternTypes,
+    /// Stack of inline [`Cls`](crate::Cls) names used for error reporting on excessive nesting.
     pub stack: Vec<String>,
 }
 

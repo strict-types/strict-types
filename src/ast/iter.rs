@@ -21,9 +21,12 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Iterators over direct child subtype references of a [`Ty`] node.
+
 use crate::ast::{ItemCase, Path};
 use crate::{Cls, Ty, TypeRef};
 
+/// Error reported when structural subtype checking against an AST [`Ty`] fails.
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum CheckError {
@@ -32,14 +35,24 @@ pub enum CheckError {
 
     /// type {found} found when {expected} was expected at path {path}
     TypeMismatch {
+        /// Expected [`Cls`] at `path`.
         expected: Cls,
+        /// Actual [`Cls`] encountered at `path`.
         found: Cls,
+        /// Structural [`Path`] where the mismatch occurred.
         path: Path,
     },
 
     /// only {checked} fields were checked out of {total} fields in total
-    UncheckedFields { checked: u8, total: u8 },
+    UncheckedFields {
+        /// Number of child fields verified before completion.
+        checked: u8,
+        /// Total number of child fields defined on the type.
+        total: u8,
+    },
 }
+
+/// Owning iterator yielding direct child `Ref` items of a [`Ty`] in ordinal position order.
 pub struct IntoIter<Ref: TypeRef> {
     ty: Ty<Ref>,
     pos: u8,
@@ -66,16 +79,20 @@ impl<Ref: TypeRef> Iterator for IntoIter<Ref> {
     }
 }
 
+/// Borrowing iterator yielding `(&Ref, Option<ItemCase>)` pairs for each direct child subtype of a
+/// [`Ty`].
 pub struct Iter<'ty, Ref: TypeRef> {
     ty: &'ty Ty<Ref>,
     pos: u8,
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Returns an [`Iter`] over direct child subtype references and their [`ItemCase`] roles.
     pub fn type_refs(&self) -> Iter<'_, Ref> { Iter::from(self) }
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Returns an [`Iter`] over direct child subtype references and their [`ItemCase`] roles.
     pub fn iter(&self) -> Iter<'_, Ref> { self.into_iter() }
 }
 

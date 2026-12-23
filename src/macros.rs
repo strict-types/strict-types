@@ -21,6 +21,20 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Declarative helper macros for implementing strict traits and constructing validated strict
+//! identifiers, fields, and variants.
+
+/// Constructs a placeholder value for a type via
+/// [`StrictDumb::strict_dumb`](crate::StrictDumb::strict_dumb).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::strict_dumb;
+///
+/// let x: u32 = strict_dumb!();
+/// assert_eq!(x, 0);
+/// ```
 #[macro_export]
 macro_rules! strict_dumb {
     () => {
@@ -28,6 +42,13 @@ macro_rules! strict_dumb {
     };
 }
 
+/// Implements [`StrictDumb`](crate::StrictDumb), [`StrictType`](crate::StrictType),
+/// [`StrictProduct`](crate::StrictProduct), [`StrictTuple`](crate::StrictTuple) (`FIELD_COUNT =
+/// 1`), [`StrictEncode`](crate::StrictEncode), and [`StrictDecode`](crate::StrictDecode) for a
+/// single-field tuple (newtype) wrapper `$ty`.
+///
+/// Optionally accepts a third argument `$dumb` providing a custom placeholder expression converted
+/// via `Self::from($dumb)`.
 #[macro_export]
 macro_rules! impl_strict_newtype {
     ($ty:ident, $lib:expr) => {
@@ -68,6 +89,13 @@ macro_rules! impl_strict_newtype {
     };
 }
 
+/// Implements [`StrictDumb`](crate::StrictDumb), [`StrictType`](crate::StrictType),
+/// [`StrictProduct`](crate::StrictProduct), [`StrictStruct`](crate::StrictStruct),
+/// [`StrictEncode`](crate::StrictEncode), and [`StrictDecode`](crate::StrictDecode) for a named
+/// struct `$ty` in library `$lib`.
+///
+/// Field names are preserved verbatim (as `stringify!($field)`), and each field may optionally
+/// specify a custom `=> $dumb` placeholder expression.
 #[macro_export]
 macro_rules! impl_strict_struct {
     ($ty:ty, $lib:expr; $($field:ident),+ $(,)?) => {
@@ -119,6 +147,19 @@ macro_rules! impl_strict_struct {
     };
 }
 
+/// Constructs a validated [`Ident`](crate::Ident) from a string literal (at compile time), an
+/// expression, or `format!`-style arguments.
+///
+/// Panics if the resulting string is not a valid [`Ident`](crate::Ident).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{Ident, ident};
+///
+/// const ID: Ident = ident!("alpha_1");
+/// assert_eq!(ID.as_str(), "alpha_1");
+/// ```
 #[macro_export]
 macro_rules! ident {
     ($name:literal) => {
@@ -134,6 +175,20 @@ macro_rules! ident {
     }};
 }
 
+/// Constructs a validated [`TypeName`](crate::TypeName) from a string literal (at compile time),
+/// an expression, or `format!`-style arguments.
+///
+/// Panics if the resulting string is not a valid [`TypeName`](crate::TypeName) (must start with an
+/// uppercase ASCII letter or `_`).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{TypeName, tn};
+///
+/// const NAME: TypeName = tn!("AssetId");
+/// assert_eq!(NAME.as_str(), "AssetId");
+/// ```
 #[macro_export]
 macro_rules! tn {
     ($name:literal) => {
@@ -148,6 +203,20 @@ macro_rules! tn {
     }};
 }
 
+/// Constructs a validated [`VariantName`](crate::VariantName) from a string literal (at compile
+/// time), an expression, or `format!`-style arguments.
+///
+/// Panics if the resulting string is not a valid [`VariantName`](crate::VariantName) (must start
+/// with a lowercase ASCII letter or `_`).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{VariantName, vname};
+///
+/// const VAR: VariantName = vname!("someValue");
+/// assert_eq!(VAR.as_str(), "someValue");
+/// ```
 #[macro_export]
 macro_rules! vname {
     ($name:literal) => {
@@ -163,6 +232,20 @@ macro_rules! vname {
     }};
 }
 
+/// Constructs a validated [`FieldName`](crate::FieldName) from a string literal (at compile time),
+/// an expression, or `format!`-style arguments.
+///
+/// Panics if the resulting string is not a valid [`FieldName`](crate::FieldName) (must start with
+/// a lowercase ASCII letter or `_`).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{FieldName, fname};
+///
+/// const FIELD: FieldName = fname!("txOut");
+/// assert_eq!(FIELD.as_str(), "txOut");
+/// ```
 #[macro_export]
 macro_rules! fname {
     ($name:literal) => {
@@ -177,6 +260,20 @@ macro_rules! fname {
     }};
 }
 
+/// Constructs a validated [`LibName`](crate::LibName) from a string literal (at compile time), an
+/// expression, or `format!`-style arguments.
+///
+/// Panics if the resulting string is not a valid [`LibName`](crate::LibName) (must start with an
+/// uppercase ASCII letter or `_`).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{LibName, libname};
+///
+/// const LIB: LibName = libname!("StrictTypes");
+/// assert_eq!(LIB.as_str(), "StrictTypes");
+/// ```
 #[macro_export]
 macro_rules! libname {
     ($name:literal) => {
@@ -191,6 +288,10 @@ macro_rules! libname {
     }};
 }
 
+/// Constructs [`UnnamedFields`](crate::ast::UnnamedFields) (from comma-separated type references)
+/// or [`NamedFields`](crate::ast::NamedFields) (from `name => ty` pairs) for a strict AST.
+///
+/// Panics if more than 255 fields are provided or if a literal field name is invalid.
 #[macro_export]
 macro_rules! fields {
     { $($value:expr),+ $(,)? } => {
@@ -219,6 +320,12 @@ macro_rules! fields {
     }
 }
 
+/// Constructs [`EnumVariants`](crate::ast::EnumVariants) (from variant names or an inclusive tag
+/// range `$from..=$to`) or [`UnionVariants`](crate::ast::UnionVariants) (from `name => ty` or
+/// `name => tag => ty` entries) for a strict AST.
+///
+/// Panics if variant names are invalid, tags/variants are duplicated, or more than 255 variants
+/// are provided.
 #[macro_export]
 macro_rules! variants {
     { $($key:expr => $tag:literal => $value:expr),+ $(,)? } => {

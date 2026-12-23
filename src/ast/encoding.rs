@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Strict binary encoding, decoding, and `serde` deserialization with uniqueness validation for AST
+//! field and variant collections.
+
 use alloc::collections::{BTreeMap, BTreeSet};
 
 use amplify::confined::{Confined, NonEmptyOrdSet, NonEmptyVec, TinyOrdMap};
@@ -31,11 +34,14 @@ use crate::{
     StrictProduct, StrictTuple, StrictType, TypedWrite, Variant, VariantName, WriteRaw,
 };
 
+/// Encoded representation of a union variant's name and payload type keyed by its `u8` tag.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 pub struct VariantInfo<Ref: TypeRef> {
+    /// Strict name of the union variant.
     pub name: VariantName,
+    /// Payload type reference of the union variant.
     pub ty: Ref,
 }
 

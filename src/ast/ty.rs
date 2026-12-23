@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Strict type AST definitions ([`Ty`], [`Cls`], [`Field`], [`NamedFields`], [`UnnamedFields`],
+//! [`EnumVariants`], [`UnionVariants`], [`ItemCase`]) parameterized over [`TypeRef`].
+
 use alloc::collections::{BTreeMap, BTreeSet, btree_map, btree_set};
 use alloc::vec::{self, Vec};
 use core::fmt::{self, Debug, Display, Formatter};
@@ -36,44 +39,69 @@ use crate::{
     StrictType, Variant, VariantName,
 };
 
-/// Glue for constructing ASTs.
+/// Glue for constructing ASTs parameterized over subtype reference representations (such as
+/// [`TranspileRef`](crate::TranspileRef), [`LibRef`](crate::LibRef), or [`SemId`](crate::SemId)).
 pub trait TypeRef:
     Clone + StrictType + StrictEncode + StrictDecode + StrictDumb + Eq + Debug + Sized
 {
+    /// Returns a direct reference to an inline [`Ty`], if this reference embeds one.
     fn as_ty(&self) -> Option<&Ty<Self>> { None }
+    /// Returns an iterator over immediate child type references when this reference embeds a
+    /// [`Ty`].
     fn type_refs(&self) -> Iter<'_, Self> { Iter::from(self) }
 
+    /// Returns `true` if this reference embeds a multi-field product or sum type requiring
+    /// parenthesization in symbolic formatting.
     fn is_compound(&self) -> bool { false }
+    /// Returns `true` if this reference represents `Byte` or `U8`.
     fn is_byte(&self) -> bool { false }
+    /// Returns `true` if this reference represents a Unicode character (`Ty::UnicodeChar`).
     fn is_unicode_char(&self) -> bool { false }
 }
 
+/// Extension of [`TypeRef`] providing constructors for built-in byte and Unicode character
+/// references.
 pub trait PrimitiveRef: TypeRef {
+    /// Returns the reference representing [`Primitive::BYTE`].
     fn byte() -> Self;
+    /// Returns the reference representing [`Ty::UnicodeChar`].
     fn unicode_char() -> Self;
 }
 
+/// High-level structural class of a strict [`Ty`] definition.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Display)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = repr, into_u8, try_from_u8, crate)]
 #[display(lowercase)]
 #[repr(u8)]
 pub enum Cls {
+    /// Fixed-size built-in primitive (`Unit`, `Byte`, integer, or float).
     #[strict_type(dumb)]
     Primitive = 0,
+    /// Variable-length UTF-8 Unicode scalar character.
     Unicode = 1,
+    /// Restricted-charset ASCII string.
     AsciiStr = 2,
+    /// Unit-only enumeration of `u8` tags.
     Enum = 3,
+    /// Tagged union with per-variant payload types.
     Union = 4,
+    /// Product type with named fields.
     Struct = 5,
+    /// Product type with unnamed positional fields.
     Tuple = 6,
+    /// Fixed-length homogeneous array (`[T ^ N]`).
     Array = 7,
+    /// Variable-length confined list (`[T ^ min..max]`).
     List = 8,
+    /// Variable-length confined ordered set (`{T ^ min..max}`).
     Set = 9,
+    /// Variable-length confined ordered map (`{K -> ^ min..max V}`).
     Map = 10,
 }
 
 impl Cls {
+    /// Exhaustive list of all 11 [`Cls`] variants in discriminant order.
     pub const ALL: [Cls; 11] = [
         Cls::Primitive,
         Cls::Unicode,
@@ -90,6 +118,7 @@ impl Cls {
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Returns the [`Cls`] category of this [`Ty`] node.
     pub const fn cls(&self) -> Cls {
         match self {
             Ty::Primitive(_) => Cls::Primitive,
@@ -106,96 +135,148 @@ impl<Ref: TypeRef> Ty<Ref> {
     }
 }
 
+/// Generalized algebraic data type (GADT) AST node parameterized over subtype reference `Ref`.
 #[derive(Clone, PartialEq, Eq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Ty<Ref: TypeRef> {
+    /// Built-in fixed-width primitive (`Unit`, `Byte`, integer, or float).
     #[strict_type(tag = 0)]
     #[from]
     Primitive(Primitive),
 
+    /// Single Unicode scalar character (`Unicode`).
+    ///
     /// We use separate type since unlike primitive it has variable length.
     /// While unicode character can be expressed as a composite type, it will be very verbose
     /// expression (union with 256 variants), so instead we built it in.
     #[strict_type(tag = 1, rename = "unicode", dumb)]
     UnicodeChar,
 
+    /// Unit-only enumeration of `1..=255` named `u8` tag variants.
     #[strict_type(tag = 3)]
     #[from]
     Enum(EnumVariants),
 
+    /// Tagged union of `1..=255` variants with associated payload types.
     #[strict_type(tag = 4)]
     #[from]
     Union(UnionVariants<Ref>),
 
+    /// Unnamed product (tuple or newtype) of `1..=255` positional fields.
     #[strict_type(tag = 5)]
     #[from]
     Tuple(UnnamedFields<Ref>),
 
+    /// Named product (struct) of `1..=255` uniquely named fields.
     #[strict_type(tag = 6)]
     #[from]
     Struct(NamedFields<Ref>),
 
+    /// Fixed-size homogeneous array of `1..=65_535` (`u16`) elements.
     #[strict_type(tag = 7)]
     Array(Ref, u16),
 
+    /// Confined variable-length sequence of elements bounded by [`Sizing`].
     #[strict_type(tag = 8)]
     List(Ref, Sizing),
 
+    /// Confined variable-length ordered set of unique elements bounded by [`Sizing`].
     #[strict_type(tag = 9)]
     Set(Ref, Sizing),
 
+    /// Confined variable-length ordered key-value map bounded by [`Sizing`].
     #[strict_type(tag = 10)]
     Map(Ref, Ref, Sizing),
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Unit type (`()`).
     pub const UNIT: Ty<Ref> = Ty::Primitive(Primitive::UNIT);
+    /// Raw untyped byte (`Byte`).
     pub const BYTE: Ty<Ref> = Ty::Primitive(Primitive::BYTE);
 
+    /// 8-bit unsigned integer (`U8`).
     pub const U8: Ty<Ref> = Ty::Primitive(Primitive::U8);
+    /// 16-bit unsigned integer (`U16`).
     pub const U16: Ty<Ref> = Ty::Primitive(Primitive::U16);
+    /// 24-bit unsigned integer (`U24`).
     pub const U24: Ty<Ref> = Ty::Primitive(Primitive::U24);
+    /// 32-bit unsigned integer (`U32`).
     pub const U32: Ty<Ref> = Ty::Primitive(Primitive::U32);
+    /// 40-bit unsigned integer (`U40`).
     pub const U40: Ty<Ref> = Ty::Primitive(Primitive::U40);
+    /// 48-bit unsigned integer (`U48`).
     pub const U48: Ty<Ref> = Ty::Primitive(Primitive::U48);
+    /// 56-bit unsigned integer (`U56`).
     pub const U56: Ty<Ref> = Ty::Primitive(Primitive::U56);
+    /// 64-bit unsigned integer (`U64`).
     pub const U64: Ty<Ref> = Ty::Primitive(Primitive::U64);
+    /// 128-bit unsigned integer (`U128`).
     pub const U128: Ty<Ref> = Ty::Primitive(Primitive::U128);
+    /// 256-bit unsigned integer (`U256`).
     pub const U256: Ty<Ref> = Ty::Primitive(Primitive::U256);
+    /// 512-bit unsigned integer (`U512`).
     pub const U512: Ty<Ref> = Ty::Primitive(Primitive::U512);
+    /// 1024-bit unsigned integer (`U1024`).
     pub const U1024: Ty<Ref> = Ty::Primitive(Primitive::U1024);
 
+    /// 8-bit signed integer (`I8`).
     pub const I8: Ty<Ref> = Ty::Primitive(Primitive::I8);
+    /// 16-bit signed integer (`I16`).
     pub const I16: Ty<Ref> = Ty::Primitive(Primitive::I16);
+    /// 24-bit signed integer (`I24`).
     pub const I24: Ty<Ref> = Ty::Primitive(Primitive::I24);
+    /// 32-bit signed integer (`I32`).
     pub const I32: Ty<Ref> = Ty::Primitive(Primitive::I32);
+    /// 64-bit signed integer (`I64`).
     pub const I64: Ty<Ref> = Ty::Primitive(Primitive::I64);
+    /// 128-bit signed integer (`I128`).
     pub const I128: Ty<Ref> = Ty::Primitive(Primitive::I128);
+    /// 256-bit signed integer (`I256`).
     pub const I256: Ty<Ref> = Ty::Primitive(Primitive::I256);
+    /// 512-bit signed integer (`I512`).
     pub const I512: Ty<Ref> = Ty::Primitive(Primitive::I512);
+    /// 1024-bit signed integer (`I1024`).
     pub const I1024: Ty<Ref> = Ty::Primitive(Primitive::I1024);
 
+    /// Brain floating-point 16-bit number (`F16b`).
     pub const F16B: Ty<Ref> = Ty::Primitive(Primitive::F16B);
+    /// IEEE 754 half-precision floating-point number (`F16`).
     pub const F16: Ty<Ref> = Ty::Primitive(Primitive::F16);
+    /// IEEE 754 single-precision floating-point number (`F32`).
     pub const F32: Ty<Ref> = Ty::Primitive(Primitive::F32);
+    /// IEEE 754 double-precision floating-point number (`F64`).
     pub const F64: Ty<Ref> = Ty::Primitive(Primitive::F64);
+    /// x87 80-bit extended-precision floating-point number (`F80`).
     pub const F80: Ty<Ref> = Ty::Primitive(Primitive::F80);
+    /// IEEE 754 quadruple-precision floating-point number (`F128`).
     pub const F128: Ty<Ref> = Ty::Primitive(Primitive::F128);
+    /// IEEE 754 octuple-precision floating-point number (`F256`).
     pub const F256: Ty<Ref> = Ty::Primitive(Primitive::F256);
 
+    /// Single Unicode character (`Unicode`).
     pub const UNICODE: Ty<Ref> = Ty::UnicodeChar;
 
+    /// Constructs a [`Ty::Enum`] from `variants`.
     pub fn enumerate(variants: EnumVariants) -> Self { Ty::Enum(variants) }
+    /// Constructs a [`Ty::Union`] from `variants`.
     pub fn union(variants: UnionVariants<Ref>) -> Self { Ty::Union(variants) }
+    /// Constructs a [`Ty::Struct`] from named `fields`.
     pub fn struc(fields: NamedFields<Ref>) -> Self { Ty::Struct(fields) }
+    /// Constructs a [`Ty::Tuple`] from unnamed `fields`.
     pub fn tuple(fields: UnnamedFields<Ref>) -> Self { Ty::Tuple(fields) }
 
+    /// Constructs a [`Ty::List`] of element type `ty` confined by `sizing`.
     pub fn list(ty: Ref, sizing: Sizing) -> Self { Ty::List(ty, sizing) }
+    /// Constructs a [`Ty::Set`] of element type `ty` confined by `sizing`.
     pub fn set(ty: Ref, sizing: Sizing) -> Self { Ty::Set(ty, sizing) }
+    /// Constructs a [`Ty::Map`] of `key` to `val` confined by `sizing`.
     pub fn map(key: Ref, val: Ref, sizing: Sizing) -> Self { Ty::Map(key, val, sizing) }
 
+    /// Returns `true` if this type represents an ASCII character set enum (either printable ASCII
+    /// subset in `32..=127` or the full 128-entry `Std.Ascii` enum).
     pub fn is_char_enum(&self) -> bool {
         if let Ty::Tuple(fields) = self {
             fields
@@ -218,6 +299,7 @@ impl<Ref: TypeRef> Ty<Ref> {
             false
         }
     }
+    /// Returns `true` if this type is a multi-field tuple/struct or an enum/union.
     pub fn is_compound(&self) -> bool {
         match self {
             Ty::Tuple(fields) if fields.len() > 1 => true,
@@ -226,7 +308,9 @@ impl<Ref: TypeRef> Ty<Ref> {
             _ => false,
         }
     }
+    /// Returns `true` if this type is [`Ty::Primitive`] or [`Ty::UnicodeChar`].
     pub fn is_primitive(&self) -> bool { matches!(self, Ty::Primitive(_) | Ty::UnicodeChar) }
+    /// Returns `true` if this type is [`Ty::Array`], [`Ty::List`], [`Ty::Set`], or [`Ty::Map`].
     pub fn is_collection(&self) -> bool {
         matches!(
             self,
@@ -234,9 +318,14 @@ impl<Ref: TypeRef> Ty<Ref> {
         )
     }
 
+    /// Returns `true` if this type is a single-field [`Ty::Tuple`] (newtype wrapper).
     pub fn is_newtype(&self) -> bool { matches!(self, Ty::Tuple(fields) if fields.len() == 1) }
+    /// Returns `true` if this type is a fixed-size [`Ty::Array`] of bytes.
     pub fn is_byte_array(&self) -> bool { matches!(self, Ty::Array(ty, _) if ty.is_byte()) }
+    /// Returns `true` if this type has the canonical `Option` union layout (`none#0 | some#1 T`).
     pub fn is_option(&self) -> bool { self.as_some().is_some() }
+    /// If this type has the canonical `Option` union layout, returns a reference to its `some`
+    /// payload type.
     pub fn as_some(&self) -> Option<&Ref> {
         match self {
             Ty::Union(variants)
@@ -252,6 +341,8 @@ impl<Ref: TypeRef> Ty<Ref> {
         }
     }
 
+    /// If this type is a 1-element [`Ty::Tuple`] wrapping an inline [`Ty`], returns the inner
+    /// [`Ty`].
     pub fn as_wrapped_ty(&self) -> Option<&Ty<Ref>> {
         if let Ty::Tuple(fields) = self
             && fields.len() == 1
@@ -302,29 +393,39 @@ where Ref: Display
     }
 }
 
+/// Structural role of a child subtype within an enclosing [`Ty`] node.
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 pub enum ItemCase {
+    /// Positional field at index `0..=254` inside a [`Ty::Tuple`].
     #[strict_type(tag = 0)]
     UnnamedField(u8),
+    /// Named field `(pos, name)` inside a [`Ty::Struct`].
     #[strict_type(tag = 1)]
     NamedField(u8, FieldName),
+    /// Tagged variant `(tag, name)` inside a [`Ty::Union`].
     #[strict_type(tag = 2)]
     UnionVariant(u8, VariantName),
+    /// Element type of a [`Ty::Array`].
     #[strict_type(tag = 0x10, dumb)]
     ArrayItem,
+    /// Element type of a [`Ty::List`].
     #[strict_type(tag = 0x11)]
     ListItem,
+    /// Element type of a [`Ty::Set`].
     #[strict_type(tag = 0x12)]
     SetItem,
+    /// Key type of a [`Ty::Map`].
     #[strict_type(tag = 0x13)]
     MapKey,
+    /// Value type of a [`Ty::Map`].
     #[strict_type(tag = 0x14)]
     MapValue,
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Returns the child subtype reference at ordinal child position `pos`, if any.
     pub fn ty_at(&self, pos: u8) -> Option<&Ref> {
         match self {
             Ty::Union(fields) => fields.ty_by_pos(pos),
@@ -337,6 +438,9 @@ impl<Ref: TypeRef> Ty<Ref> {
             _ => None,
         }
     }
+
+    /// Returns the [`ItemCase`] describing the child subtype at ordinal child position `pos`, if
+    /// any.
     pub fn case_at(&self, pos: u8) -> Option<ItemCase> {
         match self {
             Ty::Union(fields) => fields
@@ -356,16 +460,21 @@ impl<Ref: TypeRef> Ty<Ref> {
         }
     }
 
+    /// Returns `true` if `self` is [`Ty::BYTE`] or [`Ty::U8`].
     pub fn is_byte(&self) -> bool { matches!(self, x if x == &Ty::BYTE || x == &Ty::U8) }
+    /// Returns `true` if `self` is [`Ty::UNICODE`] (`Ty::UnicodeChar`).
     pub fn is_unicode_char(&self) -> bool { matches!(self, x if x == &Ty::UNICODE) }
 }
 
+/// Named field inside a strict [`Ty::Struct`] (`NamedFields`).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Field<Ref: TypeRef> {
+    /// Strict field identifier.
     pub name: FieldName,
+    /// Field type reference.
     pub ty: Ref,
 }
 
@@ -379,6 +488,7 @@ where Ref: Display
     }
 }
 
+/// Non-empty ordered list (`1..=255`) of uniquely named [`Field`]s belonging to a [`Ty::Struct`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!("dumb" => Ref::strict_dumb()), crate)]
@@ -426,9 +536,12 @@ impl<'a, Ref: TypeRef> IntoIterator for &'a NamedFields<Ref> {
 }
 
 impl<Ref: TypeRef> NamedFields<Ref> {
+    /// Releases confinement and returns the underlying `Vec<Field<Ref>>`.
     pub fn into_inner(self) -> Vec<Field<Ref>> { self.0.release() }
 
+    /// Returns the field type reference at 0-based field index `pos`, if in bounds.
     pub fn ty_by_pos(&self, pos: u8) -> Option<&Ref> { self.0.get(pos as usize).map(|f| &f.ty) }
+    /// Looks up a field's type reference by its [`FieldName`].
     pub fn ty_by_name(&self, name: &FieldName) -> Option<&Ref> {
         self.0.iter().find(|f| &f.name == name).map(|f| &f.ty)
     }
@@ -456,6 +569,8 @@ where Ref: Display
     }
 }
 
+/// Non-empty positional list (`1..=255`) of unnamed field type references belonging to a
+/// [`Ty::Tuple`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = fields!(Ref::strict_dumb()), crate)]
@@ -501,8 +616,10 @@ impl<'a, Ref: TypeRef> IntoIterator for &'a UnnamedFields<Ref> {
 }
 
 impl<Ref: TypeRef> UnnamedFields<Ref> {
+    /// Releases confinement and returns the underlying `Vec<Ref>`.
     pub fn into_inner(self) -> Vec<Ref> { self.0.release() }
 
+    /// Returns the field type reference at 0-based tuple index `pos`, if in bounds.
     pub fn ty_by_pos(&self, pos: u8) -> Option<&Ref> { self.0.get(pos as usize) }
 }
 
@@ -523,6 +640,8 @@ where Ref: Display
     }
 }
 
+/// Non-empty tag-ordered map (`1..=255`) of [`Variant`]s to payload type references in a
+/// [`Ty::Union`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[derive(StrictDumb)]
 #[strict_type(lib = STRICT_TYPES_LIB, dumb = variants!("dumb" => Ref::strict_dumb()), crate)]
@@ -570,40 +689,54 @@ impl<'a, Ref: TypeRef> IntoIterator for &'a UnionVariants<Ref> {
 }
 
 impl<Ref: TypeRef> UnionVariants<Ref> {
+    /// Releases confinement and returns the underlying `BTreeMap<Variant, Ref>`.
     pub fn into_inner(self) -> BTreeMap<Variant, Ref> { self.0.release() }
 
+    /// Returns the variant with the lowest tag.
     pub fn unwrap_first(&self) -> &Variant { self.0.first_key_value().unwrap().0 }
+    /// Returns the variant with the highest tag.
     pub fn unwrap_last(&self) -> &Variant { self.0.last_key_value().unwrap().0 }
 
+    /// Consumes the map and returns an iterator over its [`Variant`] keys.
     pub fn into_keys(self) -> btree_map::IntoKeys<Variant, Ref> { self.0.release().into_keys() }
 
+    /// Consumes the map and returns an iterator over its payload `Ref` values.
     pub fn into_values(self) -> btree_map::IntoValues<Variant, Ref> {
         self.0.release().into_values()
     }
 
+    /// Returns `true` if a variant with discriminant `tag` exists.
     pub fn has_tag(&self, tag: u8) -> bool { self.0.keys().any(|v| v.tag == tag) }
+    /// Looks up `(variant, ty)` by discriminant `tag`.
     pub fn by_tag(&self, tag: u8) -> Option<(&Variant, &Ref)> {
         self.0.iter().find(|(v, _)| v.tag == tag)
     }
+    /// Looks up `(variant, ty)` by [`VariantName`].
     pub fn by_name(&self, name: &VariantName) -> Option<(&Variant, &Ref)> {
         self.0.iter().find(|(v, _)| &v.name == name)
     }
+    /// Looks up a variant's payload type reference by [`VariantName`].
     pub fn ty_by_name(&self, name: &VariantName) -> Option<&Ref> {
         self.0
             .iter()
             .find(|(v, _)| &v.name == name)
             .map(|(_, ty)| ty)
     }
+    /// Looks up a variant's payload type reference by discriminant `tag`.
     pub fn ty_by_tag(&self, tag: u8) -> Option<&Ref> {
         self.0.iter().find(|(v, _)| v.tag == tag).map(|(_, ty)| ty)
     }
+    /// Returns the payload type reference at 0-based ordinal position `pos` in tag order.
     pub fn ty_by_pos(&self, pos: u8) -> Option<&Ref> { self.0.values().nth(pos as usize) }
+    /// Looks up the `u8` discriminant tag for `name`.
     pub fn tag_by_name(&self, name: &VariantName) -> Option<u8> {
         self.0.keys().find(|v| &v.name == name).map(|v| v.tag)
     }
+    /// Looks up the [`VariantName`] for discriminant `tag`.
     pub fn name_by_tag(&self, tag: u8) -> Option<&VariantName> {
         self.0.keys().find(|v| v.tag == tag).map(|v| &v.name)
     }
+    /// Returns the [`VariantName`] at 0-based ordinal position `pos` in tag order.
     pub fn name_by_pos(&self, pos: u8) -> Option<&VariantName> {
         self.0.keys().nth(pos as usize).map(|v| &v.name)
     }
@@ -659,6 +792,7 @@ where Ref: Display
     }
 }
 
+/// Non-empty tag-ordered set (`1..=255`) of unit [`Variant`]s belonging to a [`Ty::Enum`].
 #[derive(Wrapper, Clone, PartialEq, Eq, PartialOrd, Ord, Debug, From)]
 #[wrapper(Deref)]
 #[derive(StrictDumb, StrictType, StrictEncode)]
@@ -689,17 +823,24 @@ impl<'a> IntoIterator for &'a EnumVariants {
 }
 
 impl EnumVariants {
+    /// Releases confinement and returns the underlying `BTreeSet<Variant>`.
     pub fn into_inner(self) -> BTreeSet<Variant> { self.0.release() }
 
+    /// Looks up the `u8` discriminant tag for `name`.
     pub fn tag_by_name(&self, name: &VariantName) -> Option<u8> {
         self.0.iter().find(|v| &v.name == name).map(|v| v.tag)
     }
+    /// Looks up the [`VariantName`] for discriminant `tag`.
     pub fn name_by_tag(&self, tag: u8) -> Option<&VariantName> {
         self.0.iter().find(|v| v.tag == tag).map(|v| &v.name)
     }
+    /// Returns `true` if a variant with discriminant `tag` exists.
     pub fn has_tag(&self, tag: u8) -> bool { self.0.iter().any(|v| v.tag == tag) }
+    /// Returns `true` if a variant with `name` exists.
     pub fn has_name(&self, name: &VariantName) -> bool { self.0.iter().any(|v| &v.name == name) }
+    /// Looks up a [`Variant`] by discriminant `tag`.
     pub fn by_tag(&self, tag: u8) -> Option<&Variant> { self.0.iter().find(|v| v.tag == tag) }
+    /// Looks up a [`Variant`] by [`VariantName`].
     pub fn by_name(&self, name: &VariantName) -> Option<&Variant> {
         self.0.iter().find(|v| &v.name == name)
     }

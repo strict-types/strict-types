@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Vesper structural tree expressions ([`TExpr`], [`TypeVesper`], [`Pred`], [`Attr`]) for
+//! human-auditable strict type layout inspection.
+
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::{self, Debug, Display, Formatter};
@@ -32,37 +35,55 @@ use amplify::num::{u24, u40, u48, u56};
 
 use crate::{Cls, Ident, Sizing};
 
+/// Predicate classification of a Vesper [`TExpr`] node, defining its associated [`Attribute`] type.
 pub trait Predicate: Clone + Eq {
+    /// Attribute type attached to nodes with this predicate.
     type Attr: Attribute;
 }
 
+/// Value expression renderable inside a Vesper [`AttrVal::Expr`].
 pub trait Expression: Clone + Eq + Display {}
 
+/// Attribute attached to a Vesper [`TExpr`] node.
 pub trait Attribute: Clone + Eq {
+    /// Structured expression type used for non-identifier attribute values.
     type Expression: Expression;
 
+    /// Returns `true` if this attribute has a key prefix (`name value`).
     fn is_named(&self) -> bool { self.name().is_some() }
+    /// Returns the optional attribute key identifier.
     fn name(&self) -> Option<Ident>;
+    /// Returns the rendered value of this attribute.
     fn value(&self) -> AttrVal<Self::Expression>;
 }
 
+/// Value of a Vesper [`Attribute`]: either a bare [`Ident`] or a typed [`Expression`].
 #[derive(Clone, Eq, PartialEq, Hash, Debug, Display)]
 #[display(inner)]
 pub enum AttrVal<E: Expression> {
+    /// Symbolic identifier value.
     Ident(Ident),
+    /// Structured expression value.
     Expr(E),
 }
 
+/// Hierarchical Vesper tree expression (`predicate subject: attrs...`) with nested child nodes.
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct TExpr<P: Predicate> {
+    /// Subject identifier (type, field, or variant name).
     pub subject: Ident,
+    /// Structural predicate classifying the node.
     pub predicate: P,
+    /// Ordered attributes qualifying `subject`.
     pub attributes: SmallVec<P::Attr>,
+    /// Nested child [`TExpr`] nodes (fields, variants, or collection items).
     pub content: TinyVec<Box<TExpr<P>>>,
+    /// Optional trailing `-- comment` annotation.
     pub comment: Option<String>,
 }
 
 impl<P: Predicate> TExpr<P> {
+    /// Returns a [`Display`] wrapper rendering this [`TExpr`] tree with 2-space indentation.
     pub fn display(&self) -> TExprDisplay<'_, P>
     where P: Display {
         TExprDisplay {
@@ -73,6 +94,7 @@ impl<P: Predicate> TExpr<P> {
     }
 }
 
+/// Indented [`Display`] formatter for a Vesper [`TExpr`] tree.
 pub struct TExprDisplay<'expr, P: Predicate>
 where P: Display
 {
@@ -84,6 +106,7 @@ where P: Display
 impl<'expr, P: Predicate> TExprDisplay<'expr, P>
 where P: Display
 {
+    /// Constructs a child [`TExprDisplay`] indented one level deeper than `parent`.
     pub fn indented(parent: &Self, expr: &'expr TExpr<P>) -> TExprDisplay<'expr, P> {
         TExprDisplay {
             expr,
@@ -139,26 +162,38 @@ where P: Display
     }
 }
 
+/// Vesper [`TExpr`] specialized to strict type [`Pred`]icates and [`Attr`]ibutes.
 pub type TypeVesper = TExpr<Pred>;
 
+/// Vesper predicate keyword classifying a strict type layout node.
 #[derive(Clone, Eq, PartialEq, Hash, Debug, Display)]
 #[display(lowercase)]
 pub enum Pred {
-    /// Type alias
+    /// Scalar primitive field or type alias.
     Field,
+    /// Unnamed positional product (`tuple`).
     Tuple,
+    /// Named-field product (`struct`).
     Struct,
+    /// Unit-only tag enumeration (`enum`).
     Enum,
+    /// Tagged union (`union`).
     Union,
-    // Composites
+    /// Single ASCII character enum (`char`).
     Char,
+    /// UTF-8 Unicode string (`str`).
     Str,
+    /// Restricted-charset ASCII string (`ascii`).
     Ascii,
+    /// Fixed-size byte array or variable-length byte string (`bytes`).
     Bytes,
-    // Collections:
+    /// Fixed-size homogeneous array (`array`).
     Array,
+    /// Confined variable-length list (`list`).
     List,
+    /// Confined ordered set (`set`).
     Set,
+    /// Confined ordered key-value map (`map`).
     Map,
 }
 
@@ -184,28 +219,44 @@ impl From<Cls> for Pred {
     }
 }
 
+/// Numeric or range value expression used inside a Vesper [`Attr`].
 #[derive(Clone, Eq, PartialEq, Hash, Debug, Display)]
 #[display(inner)]
 pub enum AttrExpr {
+    /// Union or enum `u8` tag literal.
     Tag(u8),
+    /// Enum variant tag literal.
     EnumVariant(u8),
+    /// Fixed array length (`u16`).
     Len(u16),
+    /// Confined collection or string length range (`min..max`).
     LenRange(LenRange),
 }
 
 impl Expression for AttrExpr {}
 
+/// Attribute attached to a [`TypeVesper`] node.
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 pub enum Attr {
+    /// Underlying primitive or named type identifier.
     TypeName(Ident),
+    /// Newtype wrapper marker (`wrapped` if anonymous, or `alias <Name>` if named).
     Wrapped(Option<Ident>),
+    /// Marks a field/item as wrapped in `Option` (`option`).
     Option,
+    /// Union variant discriminant (`tag <n>`).
     Tag(u8),
+    /// Homogeneous ASCII character-set enum (`charset <Name>`).
     AsciiEnum(Ident),
+    /// First-character ASCII charset enum (`first <Name>`).
     AsciiFirst(Ident),
+    /// Remaining-characters ASCII charset enum (`rest <Name>`).
     AsciiRest(Ident),
+    /// Declared enum variant (`<variantName> <tag>`).
     EnumVariant(u8, Ident),
+    /// Fixed array element count (`len <n>`).
     Len(u16),
+    /// Confined collection/string element count range (`len <min>..<max>`).
     LenRange(LenRange),
 }
 
@@ -244,6 +295,7 @@ impl Attribute for Attr {
     }
 }
 
+/// Vesper-formatted length bounds (`min..max`) derived from a [`Sizing`].
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 pub struct LenRange(Range<u64>);
 

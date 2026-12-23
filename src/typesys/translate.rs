@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Linking of [`TypeLib`]s into a self-contained [`SymbolicSys`] via [`SystemBuilder`].
+
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::fmt::{self, Display, Formatter};
@@ -42,15 +44,20 @@ use crate::{
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeSymbol {
+    /// Cryptographic [`SemId`] of the type.
     pub id: SemId,
+    /// Optional symbolic [`TypeFqn`] (`LibName.TypeName`) if the type is named.
     pub fqn: Option<TypeFqn>,
 }
 
 impl TypeSymbol {
+    /// Constructs a named [`TypeSymbol`] from `id` and `fqn`.
     pub fn with(id: SemId, fqn: TypeFqn) -> TypeSymbol { TypeSymbol { id, fqn: Some(fqn) } }
 
+    /// Constructs an anonymous [`TypeSymbol`] (`fqn = None`) for `id`.
     pub fn unnamed(id: SemId) -> TypeSymbol { TypeSymbol { id, fqn: None } }
 
+    /// Constructs a named [`TypeSymbol`] from `id`, `lib`, and `name`.
     pub fn named(id: SemId, lib: LibName, name: TypeName) -> TypeSymbol {
         TypeSymbol {
             id,
@@ -91,6 +98,7 @@ impl Translate<TypeSymbol> for SemId {
     }
 }
 
+/// Linker assembling multiple [`TypeLib`]s into a referentially complete [`SymbolicSys`].
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
 pub struct SystemBuilder {
     pending_deps: BTreeSet<Dependency>,
@@ -99,8 +107,14 @@ pub struct SystemBuilder {
 }
 
 impl SystemBuilder {
+    /// Constructs an empty [`SystemBuilder`].
     pub fn new() -> SystemBuilder { SystemBuilder::default() }
 
+    /// Imports a [`TypeLib`] into the builder, flattening inline subtypes into [`SemId`] entries.
+    ///
+    /// Importing the exact same [`TypeLib`] multiple times is idempotent; importing a different
+    /// library with a conflicting [`TypeLibId`](crate::TypeLibId) or [`LibName`] returns
+    /// [`Error::DuplicatedDependency`].
     pub fn import(mut self, lib: TypeLib) -> Result<Self, Error> {
         let dependency = Dependency::from(&lib);
         if let Some(present) = self
@@ -134,6 +148,8 @@ impl SystemBuilder {
         Ok(self)
     }
 
+    /// Verifies that all declared dependencies and transitive subtype [`SemId`]s have been
+    /// imported, returning the linked [`SymbolicSys`] or all accumulated [`enum@Error`]s.
     pub fn finalize(self) -> Result<SymbolicSys, Vec<Error>> {
         let mut errors = vec![];
 
@@ -242,6 +258,8 @@ impl Translate<SemId> for InlineRef2 {
     }
 }
 
+/// Error returned when importing [`TypeLib`]s into [`SystemBuilder`] or validating a
+/// [`TypeSystem`](crate::TypeSystem) / [`SymbolicSys`].
 #[derive(Clone, Eq, PartialEq, Debug, Display, From, Error)]
 #[display(doc_comments)]
 pub enum Error {
@@ -250,13 +268,17 @@ pub enum Error {
 
     /// dependency `{new}` conflicts with already imported `{present}`.
     DuplicatedDependency {
+        /// Already-imported [`Dependency`].
         present: Dependency,
+        /// Conflicting [`Dependency`] being imported.
         new: Dependency,
     },
 
     /// type `{new}` is already exists in the type system as `{present}`.
     RepeatedType {
+        /// Newly encountered [`TypeSymbol`].
         new: TypeSymbol,
+        /// Existing [`TypeSymbol`] already registered in the symbol table.
         present: TypeSymbol,
     },
 
@@ -265,8 +287,14 @@ pub enum Error {
 
     /// type `{unknown}` referenced from `{known}` is not known; perhaps you need to import a
     /// library defining this type.
-    InnerTypeAbsent { unknown: SemId, known: SemId },
+    InnerTypeAbsent {
+        /// Missing child [`SemId`].
+        unknown: SemId,
+        /// Enclosing [`SemId`] referencing `unknown`.
+        known: SemId,
+    },
 
+    /// Collection size exceeded strict confinement bounds.
     #[from]
     #[display(inner)]
     Confinement(confined::Error),

@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Command-line generator writing the Vesper structural layout of `StrictTypes.TypeLib` to
+//! `stl/TypeLib.vesper`.
+
 use std::fs::File;
 use std::io::Write;
 

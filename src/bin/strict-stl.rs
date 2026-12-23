@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Command-line generator exporting the `StrictTypes` schema library in `.sty`, `.stl`, or `.sta`
+//! format.
+
 use strict_types::{parse_args, stl};
 
 fn main() {

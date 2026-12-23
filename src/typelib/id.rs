@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Cryptographic [`TypeLibId`] commitment computation for compiled [`TypeLib`]s.
+
 use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
 
@@ -33,6 +35,8 @@ use crate::ast::SemCommit;
 use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, TypeLib};
 use crate::{CommitConsume, Dependency, LibRef, STRICT_TYPES_LIB, SymbolRef};
 
+/// Domain-separation tag (`"urn:ubideco:strict-types:lib:v01"`) used in SHA-256 midstate hashing
+/// of [`TypeLibId`] commitments.
 pub const LIB_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:lib:v01";
 const LIB_ID_TAG_MID: [u8; 64] = [
     0x87, 0x0e, 0x7e, 0x3c, 0xb5, 0xce, 0x22, 0xd9, 0x9b, 0x9b, 0xff, 0xf7, 0x83, 0x92, 0x5d, 0x75,
@@ -41,7 +45,8 @@ const LIB_ID_TAG_MID: [u8; 64] = [
     0x71, 0x7f, 0xf1, 0x72, 0x4a, 0x25, 0x2f, 0x52, 0xca, 0xe5, 0x37, 0xd3, 0xde, 0xa6, 0x2f, 0x18,
 ];
 
-/// Semantic type id, which commits to the type memory layout, name and field/variant names.
+/// Cryptographic 256-bit type library identifier (`stl:...`), committing to the library name,
+/// dependency IDs, and semantic IDs of all types in a [`TypeLib`].
 #[derive(
     Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
 )]
@@ -56,6 +61,7 @@ pub struct TypeLibId(
 );
 
 impl TypeLibId {
+    /// Wraps a raw 32-byte digest into a [`TypeLibId`].
     pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
 }
 
@@ -151,6 +157,7 @@ impl SemCommit for ExternRef {
 }
 
 impl TypeLib {
+    /// Computes the cryptographic [`TypeLibId`] commitment of this library.
     pub fn id(&self) -> TypeLibId {
         let mut hasher = Sha256::new_with_prefix(LIB_ID_TAG_MID);
         self.sem_commit(&mut hasher);

@@ -35,23 +35,28 @@ use amplify::num::u24;
 use crate::ast::UnnamedFields;
 use crate::{LibName, STRICT_TYPES_LIB, SemId, Sizing, Ty, TypeName};
 
+/// Error returned when a [`SemId`] is absent from a [`TypeSystem`].
 #[derive(
     Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, Error
 )]
 #[display("type with id `{0}` is not a part of the type system.")]
 pub struct UnknownType(SemId);
 
+/// Fully qualified symbolic type name (`LibName.TypeName`).
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[display("{lib}.{name}")]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeFqn {
+    /// Library defining the type.
     pub lib: LibName,
+    /// Strict name of the type within `lib`.
     pub name: TypeName,
 }
 
 impl TypeFqn {
+    /// Constructs a [`TypeFqn`] from `lib` and `name`.
     pub fn with(lib: impl Into<LibName>, name: impl Into<TypeName>) -> TypeFqn {
         TypeFqn {
             lib: lib.into(),
@@ -77,9 +82,11 @@ impl From<&'static str> for TypeFqn {
 #[derive(Clone, Eq, PartialEq, Hash, Debug, From, Display)]
 #[display(inner)]
 pub enum TypeSpec {
+    /// Direct cryptographic [`SemId`] commitment.
     #[from]
     SemId(SemId),
 
+    /// Symbolic fully qualified type name (`LibName.TypeName`).
     #[from]
     #[from(&'static str)]
     Fqn(TypeFqn),
@@ -99,12 +106,15 @@ pub struct SymTy {
 }
 
 impl SymTy {
+    /// Constructs a named [`SymTy`] originating from `lib_name.ty_name`.
     pub fn named(lib_name: LibName, ty_name: TypeName, ty: Ty<SemId>) -> SymTy {
         Self::with(Some(TypeFqn::with(lib_name, ty_name)), ty)
     }
 
+    /// Constructs an anonymous [`SymTy`] without symbolic origin metadata.
     pub fn unnamed(ty: Ty<SemId>) -> SymTy { Self::with(None::<TypeFqn>, ty) }
 
+    /// Constructs a [`SymTy`] from optional `orig` metadata and `ty`.
     pub fn with(orig: Option<impl Into<TypeFqn>>, ty: Ty<SemId>) -> SymTy {
         SymTy {
             orig: orig.map(|o| o.into()),
@@ -137,8 +147,10 @@ impl SymTy {
 pub struct TypeSystem(MediumOrdMap<SemId, Ty<SemId>>);
 
 impl TypeSystem {
+    /// Constructs an empty [`TypeSystem`].
     pub fn new() -> Self { Self::default() }
 
+    /// Returns the number of [`SemId`] entries in this type system as a 24-bit integer.
     pub fn count_types(&self) -> u24 { self.0.len_u24() }
 
     pub(super) fn insert_unchecked(
@@ -149,11 +161,15 @@ impl TypeSystem {
         self.0.insert(sem_id, ty).map(|r| r.is_some())
     }
 
+    /// Looks up the [`Ty<SemId>`] definition for `sem_id`.
     pub fn get(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.0.get(&sem_id) }
 
+    /// Alias for [`Self::get`], looking up the [`Ty<SemId>`] definition for `sem_id`.
     #[inline]
     pub fn find(&self, sem_id: SemId) -> Option<&Ty<SemId>> { self.get(sem_id) }
 
+    /// Verifies referential completeness, ensuring every child [`SemId`] referenced by any type in
+    /// the system is also present in the system.
     pub fn validate(&self) -> Result<(), Vec<super::Error>> {
         let mut errors = Vec::new();
         for (sem_id, ty) in &self.0 {
@@ -173,8 +189,11 @@ impl TypeSystem {
         }
     }
 
+    /// Merges all type definitions from `other` into `self`.
     pub fn extend(&mut self, other: Self) -> Result<(), confined::Error> { self.0.extend(other.0) }
 
+    /// Extracts a minimal self-contained [`TypeSystem`] containing `ids` and all types
+    /// transitively referenced by them.
     pub fn extract(&self, ids: impl IntoIterator<Item = SemId>) -> Result<Self, UnknownType> {
         let mut ids = ids.into_iter().collect::<BTreeSet<_>>();
         let mut found = BTreeSet::new();
@@ -194,6 +213,8 @@ impl TypeSystem {
         Ok(Self(Confined::from_checked(extract)))
     }
 
+    /// Inspects the second field of a 2-tuple restricted-ASCII string (`(FirstChar, [RestChar])`)
+    /// and returns `(rest_charset_sem_id, total_string_sizing)` if it is a `Ty::List`.
     pub fn rstring_sizing(
         &self,
         fields: &UnnamedFields<SemId>,
@@ -209,6 +230,8 @@ impl TypeSystem {
         Ok(None)
     }
 
+    /// Returns `true` if `fields` represents a 2-tuple restricted-ASCII string (`(FirstChar,
+    /// [RestChar])`) whose first and rest elements are both ASCII character enums.
     pub fn is_rstring(&self, fields: &UnnamedFields<SemId>) -> Result<bool, UnknownType> {
         if fields.len() != 2 {
             return Ok(false);

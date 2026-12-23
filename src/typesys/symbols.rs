@@ -23,6 +23,8 @@
 
 #![allow(rustdoc::private_intra_doc_links)]
 
+//! Bidirectional symbol tables ([`Symbols`]) and linked symbolic type systems ([`SymbolicSys`]).
+
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt::{self, Display, Formatter};
@@ -36,6 +38,8 @@ use crate::{
     TypeSystem,
 };
 
+/// Bidirectional symbol table mapping between [`TypeFqn`]s and [`SemId`]s across imported
+/// libraries.
 #[derive(Clone, Debug)]
 #[derive(
     StrictType,
@@ -127,11 +131,13 @@ impl Symbols {
         Ok(())
     }
 
+    /// Resolves a fully qualified type name (`spec`) to its [`SemId`].
     pub fn get(&self, spec: impl Into<TypeFqn>) -> Option<&SemId> {
         let needle = spec.into();
         self.by_fqn.get(&needle)
     }
 
+    /// Looks up the [`TypeFqn`] associated with `sem_id`, if the type is named.
     pub fn lookup(&self, sem_id: SemId) -> Option<&TypeFqn> {
         self.symbols
             .as_unconfined()
@@ -167,6 +173,8 @@ impl Display for Symbols {
     }
 }
 
+/// Linked [`TypeSystem`] paired with its [`Symbols`] table for human-readable name resolution and
+/// [`TypeTree`] layout inspection.
 #[derive(Getters, Clone, Eq, PartialEq, Debug)]
 #[getter(prefix = "as_")]
 #[derive(
@@ -180,7 +188,9 @@ impl Display for Symbols {
 #[strict_type(lib = STRICT_TYPES_LIB, max_len = confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SymbolicSys {
+    /// Symbol table mapping between [`TypeFqn`]s and [`SemId`]s.
     pub(super) symbols: Symbols,
+    /// Underlying linked [`TypeSystem`].
     pub(super) types: TypeSystem,
 }
 
@@ -203,25 +213,32 @@ impl SymbolicSys {
         })
     }
 
+    /// Combines an existing [`TypeSystem`] and [`Symbols`] table into a [`SymbolicSys`].
     pub fn new(types: TypeSystem, symbols: Symbols) -> Self { Self { symbols, types } }
 
+    /// Computes the cryptographic [`TypeSysId`] of the underlying [`TypeSystem`].
     pub fn id(&self) -> TypeSysId { self.types.id() }
 
+    /// Looks up a [`Ty<SemId>`] definition by either [`SemId`] or [`TypeFqn`] ([`TypeSpec`]).
     pub fn get(&self, spec: impl Into<TypeSpec>) -> Option<&Ty<SemId>> {
         let sem_id = self.to_sem_id(spec)?;
         self.types.get(sem_id)
     }
 
+    /// Returns a [`TypeTree`] view rooted at `spec`, if the type exists in this system.
     pub fn type_tree(&self, spec: impl Into<TypeSpec>) -> Option<TypeTree<'_>> {
         let sem_id = self.to_sem_id(spec)?;
         let _ = self.types.get(sem_id)?;
         Some(TypeTree::new(sem_id, self))
     }
 
+    /// Resolves a symbolic [`TypeFqn`] (or `"LibName.TypeName"` `&'static str`) to its [`SemId`].
     pub fn resolve(&self, fqn: impl Into<TypeFqn>) -> Option<&SemId> { self.symbols.get(fqn) }
 
+    /// Looks up the symbolic [`TypeFqn`] for `sem_id`, if named.
     pub fn lookup(&self, sem_id: SemId) -> Option<&TypeFqn> { self.symbols.lookup(sem_id) }
 
+    /// Converts a [`TypeSpec`] (`SemId` or `TypeFqn`) into a [`SemId`].
     pub fn to_sem_id(&self, spec: impl Into<TypeSpec>) -> Option<SemId> {
         match spec.into() {
             TypeSpec::SemId(sem_id) => Some(sem_id),
@@ -229,8 +246,11 @@ impl SymbolicSys {
         }
     }
 
+    /// Discards symbolic metadata and returns the inner [`TypeSystem`].
     pub fn into_type_system(self) -> TypeSystem { self.types }
 
+    /// Validates referential completeness of the [`TypeSystem`] and consistency of the [`Symbols`]
+    /// table (checking that all symbol IDs exist and no [`TypeFqn`] is duplicated).
     pub fn validate(&self) -> Result<(), Vec<translate::Error>> {
         let mut errors = match self.types.validate() {
             Ok(()) => Vec::new(),

@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Depth-first structural traversal ([`TypeTree`], [`TypeTreeIter`], [`TypeInfo`]) of types within
+//! a [`SymbolicSys`].
+
 use alloc::vec::Vec;
 use core::mem::{swap, take};
 
@@ -31,6 +34,7 @@ use crate::layout::MemoryLayout;
 use crate::typesys::TypeFqn;
 use crate::{STRICT_TYPES_LIB, SemId, Sizing, SymbolicSys, Ty, ast};
 
+/// Rooted view of a single type and its transitive subtypes inside a [`SymbolicSys`].
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub struct TypeTree<'sys> {
     sem_id: SemId,
@@ -40,8 +44,11 @@ pub struct TypeTree<'sys> {
 impl<'sys> TypeTree<'sys> {
     pub(super) fn new(sem_id: SemId, sys: &'sys SymbolicSys) -> Self { Self { sem_id, sys } }
 
+    /// Returns the root [`Ty<SemId>`] node of this type tree.
     pub fn get(&self) -> &Ty<SemId> { self.sys.get(self.sem_id).expect("inconsistent type tree") }
 
+    /// Returns a depth-first [`TypeTreeIter`] yielding [`TypeInfo`] nodes for the root type and
+    /// its descendants.
     pub fn iter(&'sys self) -> TypeTreeIter<'sys> {
         TypeTreeIter {
             sem_id: self.sem_id,
@@ -54,6 +61,7 @@ impl<'sys> TypeTree<'sys> {
         }
     }
 
+    /// Materializes this type tree into a serializable [`MemoryLayout`].
     #[inline]
     pub fn to_layout(&self) -> MemoryLayout { MemoryLayout::from(self) }
 }
@@ -83,25 +91,34 @@ impl core::fmt::Display for TypeTree<'_> {
     }
 }
 
+/// Recognized wrapper or string-encoding pattern folded onto a [`TypeInfo`] node during
+/// [`TypeTreeIter`] traversal.
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = custom, crate)]
 pub enum NestedCase {
+    /// Single-field tuple (newtype) wrapper with optional [`TypeFqn`] alias name.
     #[strict_type(tag = 0x0)]
     NewType(Option<TypeFqn>),
 
+    /// `Option<T>` (`none | some T`) wrapper.
     #[strict_type(tag = 0x1, dumb)]
     Option,
 
+    /// Variable-length byte list (`[Byte]` or `[U8]`).
     #[strict_type(tag = 0x10)]
     ByteStr,
 
+    /// Homogeneous restricted-ASCII string (`[CharsetEnum]`).
     #[strict_type(tag = 0x11)]
     AsciiStr(Option<TypeFqn>),
 
+    /// UTF-8 Unicode string (`[Unicode]`).
     #[strict_type(tag = 0x12)]
     UniStr,
 
+    /// Heterogeneous restricted-ASCII string (`(FirstCharset, [RestCharset])`) with combined
+    /// [`Sizing`].
     #[strict_type(tag = 0x13)]
     RStr(Option<TypeFqn>, Option<TypeFqn>, Sizing),
 }
@@ -113,14 +130,20 @@ pub struct NestedInfo<'sys> {
 }
  */
 
+/// Flattened node emitted by [`TypeTreeIter`] describing a type at a given structural depth.
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 pub struct TypeInfo {
+    /// Zero-based structural nesting depth from the root of the [`TypeTree`].
     pub depth: u32,
+    /// Underlying [`Ty<SemId>`] AST definition at this node.
     pub ty: Ty<SemId>,
+    /// Fully qualified symbolic name of the type, if named in [`SymbolicSys`].
     pub fqn: Option<TypeFqn>,
+    /// Structural role ([`ItemCase`]) of this node within its parent type, or `None` at the root.
     pub item: Option<ItemCase>,
+    /// Sequence of folded wrapper/string [`NestedCase`] annotations accumulated onto this node.
     pub nested: TinyVec<NestedCase>,
 }
 
@@ -138,6 +161,7 @@ impl<'sys> TypeInfo<'sys> {
 }
  */
 
+/// Depth-first cycle-safe iterator over [`TypeInfo`] nodes of a [`TypeTree`].
 pub struct TypeTreeIter<'sys> {
     sem_id: SemId,
     ty: Option<&'sys Ty<SemId>>,

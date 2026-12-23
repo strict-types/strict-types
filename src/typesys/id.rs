@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Cryptographic [`TypeSysId`] commitment computation for linked [`TypeSystem`]s.
+
 use core::fmt::{self, Display, Formatter};
 use core::str::FromStr;
 
@@ -32,6 +34,8 @@ use sha2::{Digest, Sha256};
 use crate::ast::SemCommit;
 use crate::{CommitConsume, STRICT_TYPES_LIB, TypeSystem};
 
+/// Domain-separation tag (`"urn:ubideco:strict-types:sys:v01"`) used in SHA-256 midstate hashing
+/// of [`TypeSysId`] commitments.
 pub const TYPESYS_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:sys:v01";
 const TYPESYS_ID_TAG_MID: [u8; 64] = [
     0x20, 0x34, 0x96, 0x9e, 0x66, 0x66, 0xf1, 0xcd, 0xe0, 0xca, 0x5e, 0xb4, 0x78, 0x25, 0x38, 0x96,
@@ -40,6 +44,8 @@ const TYPESYS_ID_TAG_MID: [u8; 64] = [
     0x6a, 0xa8, 0x26, 0x18, 0x77, 0x6c, 0x77, 0xcd, 0x06, 0x01, 0xce, 0x37, 0xca, 0x30, 0x99, 0xe5,
 ];
 
+/// Cryptographic 256-bit type system identifier (`sts:...`), committing to the sorted set of all
+/// [`SemId`](crate::SemId)s present in a [`TypeSystem`].
 #[derive(
     Wrapper, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, From
 )]
@@ -54,6 +60,7 @@ pub struct TypeSysId(
 );
 
 impl TypeSysId {
+    /// Wraps a raw 32-byte digest into a [`TypeSysId`].
     pub fn from_byte_array(bytes: impl Into<[u8; 32]>) -> Self { Self(Bytes32::from(bytes.into())) }
 }
 
@@ -86,6 +93,7 @@ impl SemCommit for TypeSystem {
 }
 
 impl TypeSystem {
+    /// Computes the cryptographic [`TypeSysId`] commitment of this type system.
     pub fn id(&self) -> TypeSysId {
         let mut hasher = Sha256::new_with_prefix(TYPESYS_ID_TAG_MID);
         self.sem_commit(&mut hasher);

@@ -21,6 +21,10 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Strict type Abstract Syntax Tree ([`Ty`], [`Cls`]), cryptographic semantic commitments
+//! ([`SemId`], [`SemCommit`]), structural paths ([`Path`], [`Step`]), subtype iterators, and
+//! reference translation ([`Translate`]).
+
 mod ty;
 mod id;
 mod path;

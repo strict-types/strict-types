@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Textual (`Display`), file-based (`serialize`), and ASCII-armored serialization for
+//! [`TypeLib`] and [`SymbolicLib`].
+
 use core::fmt::{self, Display, Formatter};
 #[cfg(feature = "std")]
 use std::io;
@@ -37,6 +40,8 @@ use crate::{SymbolicLib, TypeLib};
 
 #[cfg(feature = "std")]
 impl TypeLib {
+    /// Writes this [`TypeLib`] in `format` (`.sty`, `.stl`, or `.sta`) either to
+    /// `<dir>/<Name>@<ver>.<format>` or to `stdout` when `dir` is `None`.
     pub fn serialize(
         &self,
         format: StlFormat,
@@ -87,6 +92,8 @@ impl TypeLib {
 
 #[cfg(feature = "std")]
 impl SymbolicLib {
+    /// Writes this [`SymbolicLib`] in `.sty` format either to `<dir>/<Name>@<ver>.sty` or to
+    /// `stdout` when `dir` is `None`.
     pub fn serialize(
         &self,
         dir: Option<impl AsRef<Path>>,

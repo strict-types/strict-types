@@ -30,7 +30,8 @@
     non_snake_case,
     unused_mut,
     unused_imports,
-    dead_code
+    dead_code,
+    missing_docs
 )]
 
 //! Derivation macros for strict types. To learn more about strict types
@@ -82,7 +83,68 @@ use syn::DeriveInput;
 
 use crate::params::StrictDerive;
 
-/// Derives `StrictDumb` implementation for the type.
+/// Derives `StrictDumb` implementation for the type, providing a placeholder instance used during
+/// strict schema introspection and library transpilation.
+///
+/// Requires `#[strict_type(lib = "...")]` at the container level.
+///
+/// # Behavior
+///
+/// - **Container override**: `#[strict_type(dumb = expr)]` returns `expr` directly without adding
+///   `StrictDumb` bounds on generic type parameters.
+/// - **Structs**: unit structs construct `Self`; named and tuple structs initialize each field
+///   using `StrictDumb::strict_dumb()`, `Default::default()` when `#[strict_type(skip)]` is set, or
+///   `expr` when `#[strict_type(dumb = expr)]` is specified on the field.
+/// - **Enums**: constructs the single variant marked with `#[strict_type(dumb)]` unless a
+///   container-level `dumb = ...` expression is provided.
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{StrictDumb, StrictType};
+///
+/// #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+/// #[strict_type(lib = "Example")]
+/// struct Packet {
+///     version: u8,
+///     #[strict_type(dumb = 42)]
+///     port: u16,
+///     #[strict_type(skip)]
+///     cached_tag: Option<u32>,
+/// }
+///
+/// #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+/// #[strict_type(lib = "Example", tags = order)]
+/// enum Command {
+///     Ping,
+///     #[strict_type(dumb)]
+///     Reset(Packet),
+/// }
+///
+/// let dumb = Command::strict_dumb();
+/// assert_eq!(
+///     dumb,
+///     Command::Reset(Packet {
+///         version: 0,
+///         port: 42,
+///         cached_tag: None,
+///     })
+/// );
+/// ```
+///
+/// Marking zero (or more than one) enum variants with `#[strict_type(dumb)]` without a
+/// container-level `dumb = ...` expression is rejected at compile time:
+///
+/// ```compile_fail
+/// use strict_types::StrictDumb;
+///
+/// #[derive(StrictDumb)]
+/// #[strict_type(lib = "Example", tags = order)]
+/// enum MissingDumbVariant {
+///     First(u8),
+///     Second(u16),
+/// }
+/// ```
 #[proc_macro_derive(StrictDumb, attributes(strict_type))]
 pub fn derive_strict_dumb(input: TokenStream) -> TokenStream {
     let derive_input = parse_macro_input!(input as DeriveInput);
@@ -92,7 +154,72 @@ pub fn derive_strict_dumb(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// Derives `StrictType` implementation (including schema introspection) for the type.
+/// Derives `StrictType` implementation (including schema introspection and structural subtraits)
+/// for the type, defaulting the target crate to `strict_types`.
+///
+/// Requires `#[strict_type(lib = "...")]` at the container level.
+///
+/// # Generated trait implementations
+///
+/// Depending on the Rust data definition, this macro implements `StrictType` together with the
+/// matching strict algebraic category traits:
+/// - **Unit structs**: `StrictType` only (represented as `Primitive::UNIT`).
+/// - **Tuple structs**: `StrictType`, `StrictProduct`, and `StrictTuple`.
+/// - **Named structs**: `StrictType`, `StrictProduct`, and `StrictStruct` (converting `snake_case`
+///   Rust field identifiers into `lowerCamelCase` strict field names unless overridden with
+///   `#[strict_type(rename = "...")]`).
+/// - **Primitive (unit-only) enums** (`#[strict_type(tags = repr)]`): `StrictType`, `StrictSum`,
+///   and `StrictEnum`, plus optional `From<Self> for u8` (`into_u8`) and `TryFrom<u8>`
+///   (`try_from_u8`).
+/// - **Associated-data enums** (`#[strict_type(tags = order)]` or `#[strict_type(tags = custom)]`):
+///   `StrictType`, `StrictSum`, and `StrictUnion` (converting `PascalCase` variant names into
+///   `lowerCamelCase` unless overridden with `#[strict_type(rename = "...")]`).
+///
+/// # Examples
+///
+/// ```
+/// use strict_types::{LibBuilder, StrictDumb, StrictStruct, StrictSum, StrictType};
+///
+/// #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+/// #[strict_type(lib = "Example")]
+/// struct TxOut {
+///     amount_sats: u64,
+///     #[strict_type(rename = "scriptPubkey")]
+///     script: [u8; 32],
+/// }
+///
+/// #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+/// #[strict_type(lib = "Example", tags = custom)]
+/// enum Action {
+///     #[strict_type(tag = 0x01, dumb)]
+///     Noop,
+///     #[strict_type(tag = 0x10)]
+///     Transfer(TxOut),
+/// }
+///
+/// assert_eq!(TxOut::ALL_FIELDS, &["amountSats", "scriptPubkey"]);
+/// assert_eq!(Action::ALL_VARIANTS, &[(0x01, "noop"), (0x10, "transfer")]);
+///
+/// let lib = LibBuilder::with("Example", None)
+///     .transpile::<Action>()
+///     .compile()
+///     .unwrap();
+/// assert!(lib.types.contains_key("Action"));
+/// assert!(lib.types.contains_key("TxOut"));
+/// ```
+///
+/// Enums without an explicit `tags = repr | order | custom` strategy are rejected at compile time:
+///
+/// ```compile_fail
+/// use strict_types::{StrictDumb, StrictType};
+///
+/// #[derive(StrictDumb, StrictType)]
+/// #[strict_type(lib = "Example")]
+/// enum MissingTags {
+///     #[strict_type(dumb)]
+///     A(u8),
+/// }
+/// ```
 #[proc_macro_derive(StrictType, attributes(strict_type))]
 pub fn derive_strict_type(input: TokenStream) -> TokenStream {
     let derive_input = parse_macro_input!(input as DeriveInput);
@@ -144,6 +271,33 @@ pub fn derive_strict_encode(input: TokenStream) -> TokenStream {
 
 /// Derives `StrictDecode` implementation for the type, defaulting the target crate to
 /// `strict_types`.
+///
+/// Fields marked with `#[strict_type(skip)]` or `#[strict_encoding(skip)]` are omitted from the
+/// binary stream and initialized via `Default::default()` upon decoding.
+///
+/// ```
+/// use strict_types::{StrictDecode, StrictDeserialize, StrictEncode, StrictSerialize};
+///
+/// #[derive(Clone, PartialEq, Eq, Debug)]
+/// #[derive(StrictEncode, StrictDecode, StrictSerialize, StrictDeserialize)]
+/// #[strict_type(max_len = 32)]
+/// struct Header {
+///     magic: u32,
+///     #[strict_type(skip)]
+///     verified: bool,
+/// }
+///
+/// let orig = Header {
+///     magic: 0xDEAD_BEEF,
+///     verified: true,
+/// };
+/// let raw = orig.to_strict_serialized().unwrap();
+/// let decoded = Header::from_strict_serialized(raw).unwrap();
+/// assert_eq!(decoded.magic, 0xDEAD_BEEF);
+/// assert!(!decoded.verified);
+/// ```
+///
+/// Truncated `u8` tag collisions on `tags = repr` enums are rejected at compile time:
 ///
 /// ```compile_fail
 /// use strict_types::StrictDecode;

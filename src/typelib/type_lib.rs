@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Compiled [`TypeLib`] data structures, bounded inline subtype references ([`LibRef`],
+//! [`InlineRef`], [`InlineRef1`], [`InlineRef2`]), and external library [`Dependency`] records.
+
 use alloc::collections::BTreeSet;
 use core::fmt::{self, Display, Formatter};
 
@@ -33,12 +36,14 @@ use crate::typelib::compile::CompileError;
 use crate::typelib::id::TypeLibId;
 use crate::{LibName, STRICT_TYPES_LIB, SemId, StrictDumb, Ty, TypeName, TypeRef};
 
+/// Marker trait for bounded subtype reference levels within a compiled [`TypeLib`] AST.
 pub trait LibSubref: TypeRef + SemCommit {}
 impl LibSubref for LibRef {}
 impl LibSubref for InlineRef {}
 impl LibSubref for InlineRef1 {}
 impl LibSubref for InlineRef2 {}
 
+/// Reference to a named type exported by an external [`TypeLib`] dependency.
 #[derive(Clone, Eq, PartialEq, Debug, Display)]
 #[derive(StrictType, StrictDumb, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
@@ -49,14 +54,18 @@ impl LibSubref for InlineRef2 {}
     serde(rename_all = "camelCase")
 )]
 pub struct ExternRef {
+    /// Cryptographic identifier of the external library providing the type.
     pub lib_id: TypeLibId,
+    /// Semantic identifier of the referenced type within that library.
     pub sem_id: SemId,
 }
 
 impl ExternRef {
+    /// Constructs an [`ExternRef`] from `lib_id` and `sem_id`.
     pub fn with(lib_id: TypeLibId, sem_id: SemId) -> ExternRef { ExternRef { lib_id, sem_id } }
 }
 
+/// First-level nested subtype reference inside an inline [`LibRef::Inline`] type.
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef::Inline(Ty::strict_dumb()) }, crate)]
@@ -67,9 +76,12 @@ impl ExternRef {
 )]
 #[allow(clippy::large_enum_variant)]
 pub enum InlineRef {
+    /// Anonymous embedded subtype nested one level deeper ([`InlineRef1`]).
     #[from]
     Inline(Ty<InlineRef1>),
+    /// Named type defined in the current [`TypeLib`], referenced by [`SemId`].
     Named(SemId),
+    /// Named type imported from an external [`TypeLib`] dependency.
     Extern(ExternRef),
 }
 
@@ -104,6 +116,7 @@ impl Display for InlineRef {
     }
 }
 
+/// Second-level nested subtype reference inside an [`InlineRef::Inline`] type.
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef1::Inline(Ty::strict_dumb()) }, crate)]
@@ -113,9 +126,12 @@ impl Display for InlineRef {
     serde(rename_all = "camelCase")
 )]
 pub enum InlineRef1 {
+    /// Anonymous embedded leaf subtype ([`InlineRef2`]).
     #[from]
     Inline(Ty<InlineRef2>),
+    /// Named type defined in the current [`TypeLib`], referenced by [`SemId`].
     Named(SemId),
+    /// Named type imported from an external [`TypeLib`] dependency.
     Extern(ExternRef),
 }
 
@@ -150,6 +166,8 @@ impl Display for InlineRef1 {
     }
 }
 
+/// Terminal (third-level) subtype reference inside an [`InlineRef1::Inline`] type, prohibiting
+/// further anonymous inline nesting.
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { InlineRef2::Named(SemId::strict_dumb()) }, crate)]
@@ -159,8 +177,10 @@ impl Display for InlineRef1 {
     serde(rename_all = "camelCase")
 )]
 pub enum InlineRef2 {
+    /// Named type defined in the current [`TypeLib`], referenced by [`SemId`].
     #[from]
     Named(SemId),
+    /// Named type imported from an external [`TypeLib`] dependency.
     #[from]
     Extern(ExternRef),
 }
@@ -180,6 +200,7 @@ impl Display for InlineRef2 {
     }
 }
 
+/// Top-level subtype reference inside a named [`TypeLib`] type definition.
 #[derive(Clone, Eq, PartialEq, Debug, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, dumb = { LibRef::Inline(Ty::strict_dumb()) }, crate)]
@@ -190,9 +211,12 @@ impl Display for InlineRef2 {
 )]
 #[allow(clippy::large_enum_variant)]
 pub enum LibRef {
+    /// Anonymous inline subtype expression ([`InlineRef`]).
     #[from]
     Inline(Ty<InlineRef>),
+    /// Named type defined in the current [`TypeLib`], referenced by [`SemId`].
     Named(SemId),
+    /// Named type imported from an external [`TypeLib`] dependency.
     Extern(ExternRef),
 }
 
@@ -227,16 +251,20 @@ impl Display for LibRef {
     }
 }
 
+/// External [`TypeLib`] dependency descriptor pairing its [`TypeLibId`] commitment and [`LibName`].
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Dependency {
+    /// Cryptographic [`TypeLibId`] of the imported library.
     pub id: TypeLibId,
+    /// Symbolic [`LibName`] of the imported library.
     pub name: LibName,
 }
 
 impl Dependency {
+    /// Constructs a [`Dependency`] from `id` and `name`.
     pub fn with(id: TypeLibId, name: LibName) -> Self { Dependency { id, name } }
 }
 
@@ -255,8 +283,11 @@ impl Display for Dependency {
     }
 }
 
+/// Confined non-empty map (`1..=65_535`) of [`TypeName`]s to compiled [`Ty<LibRef>`] definitions.
 pub type TypeMap = NonEmptyOrdMap<TypeName, Ty<LibRef>, { u16::MAX as usize }>;
 
+/// Compiled strict type library containing named type definitions resolved to [`SemId`] commitments
+/// and bounded inline subtypes.
 #[derive(Clone, Eq, PartialEq, Debug)]
 #[derive(
     StrictType,
@@ -268,9 +299,13 @@ pub type TypeMap = NonEmptyOrdMap<TypeName, Ty<LibRef>, { u16::MAX as usize }>;
 #[strict_type(lib = STRICT_TYPES_LIB, max_len = amplify::confined::U24MAX, crate)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TypeLib {
+    /// Symbolic name of this type library.
     pub name: LibName,
+    /// Set of external library [`Dependency`] commitments imported by this library.
     pub dependencies: TinyOrdSet<Dependency>,
+    /// Index of external types (`LibName -> SemId -> TypeName`) referenced from `dependencies`.
     pub extern_types: ExternTypes,
+    /// Non-empty map of exported [`TypeName`]s to their compiled [`Ty<LibRef>`] ASTs.
     pub types: TypeMap,
 }
 
@@ -286,8 +321,11 @@ impl StrictDumb for TypeLib {
 }
 
 impl TypeLib {
+    /// Returns a [`Dependency`] record (`(self.id(), self.name)`) representing this library.
     pub fn to_dependency(&self) -> Dependency { Dependency::with(self.id(), self.name.clone()) }
 
+    /// Returns a [`Dependency`] record paired with the set of [`SemId`]s exported by this library,
+    /// suitable for passing to [`LibBuilder::with`](crate::LibBuilder::with).
     pub fn to_dependency_types(&self) -> (Dependency, BTreeSet<SemId>) {
         let dependency = Dependency::with(self.id(), self.name.clone());
         let types = self
@@ -298,6 +336,8 @@ impl TypeLib {
         (dependency, types)
     }
 
+    /// Registers an external [`Dependency`] in this library, rejecting duplicate library IDs or
+    /// names.
     pub fn import(&mut self, dependency: Dependency) -> Result<(), CompileError> {
         if self
             .dependencies
@@ -312,6 +352,8 @@ impl TypeLib {
         Ok(())
     }
 
+    /// Inserts a compiled named type `(name, ty)` into this library, rejecting duplicate
+    /// [`TypeName`]s.
     pub fn populate(&mut self, name: TypeName, ty: Ty<LibRef>) -> Result<(), CompileError> {
         if self.types.contains_key(&name) {
             return Err(CompileError::DuplicateName(name));

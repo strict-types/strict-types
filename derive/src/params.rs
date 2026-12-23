@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Attribute parsing, generic trait-bound inference, and AST representation for strict derive
+//! macros.
+
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 

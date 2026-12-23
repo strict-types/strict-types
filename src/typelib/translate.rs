@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Reverse translation of compiled [`TypeLib`](crate::TypeLib) references ([`LibRef`],
+//! [`InlineRef`], [`InlineRef1`], [`InlineRef2`]) back into symbolic [`TranspileRef`]s.
+
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 
@@ -29,6 +32,8 @@ use crate::{
     LibName, LibRef, SemId, SymbolRef, Translate, TranspileRef, Ty, TypeLibId, TypeName, TypeRef,
 };
 
+/// Error returned by [`TypeLib::to_symbolic`](crate::TypeLib::to_symbolic) when resolving semantic
+/// IDs back into symbolic names.
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
 #[display(doc_comments)]
 pub enum SymbolError {
@@ -45,6 +50,8 @@ pub enum SymbolError {
     TooManyDependencies,
 }
 
+/// Lookup tables mapping local [`SemId`]s to [`TypeName`]s and dependency [`TypeLibId`]s to
+/// [`LibName`]s during symbolic reverse translation.
 pub struct SymbolContext {
     pub(super) reverse_index: BTreeMap<SemId, TypeName>,
     pub(super) lib_index: BTreeMap<TypeLibId, LibName>,

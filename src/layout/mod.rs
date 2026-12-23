@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Structural memory layout representations ([`MemoryLayout`]) and Vesper tree rendering.
+
 #[cfg(feature = "vesper")]
 pub mod vesper;
 #[cfg(feature = "vesper")]

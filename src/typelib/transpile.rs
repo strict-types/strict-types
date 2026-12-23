@@ -21,6 +21,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! [`LibBuilder`] and structural [`TypedWrite`] builders transpiling Rust [`StrictType`]
+//! definitions into symbolic strict ASTs.
+
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
@@ -37,11 +40,16 @@ use crate::{
     WriteTuple, WriteUnion,
 };
 
+/// Internal parent-builder abstraction shared by [`LibBuilder`] and [`UnionBuilder`].
 pub trait BuilderParent: TypedParent {
+    /// Compiles `value`'s type into `self` and returns its [`TranspileRef`].
     fn compile_type<T: StrictType>(self, value: &T) -> (Self, TranspileRef);
+    /// Records a newly compiled [`Ty<TranspileRef>`] on `self`.
     fn report_compiled(self, lib: LibName, name: Option<TypeName>, ty: Ty<TranspileRef>) -> Self;
 }
 
+/// Builder transpiling Rust [`StrictType`] implementations into a [`SymbolicLib`] or
+/// [`TypeLib`](crate::TypeLib).
 #[derive(Debug)]
 pub struct LibBuilder {
     pub(super) lib_name: LibName,
@@ -53,6 +61,7 @@ pub struct LibBuilder {
 }
 
 impl LibBuilder {
+    /// Constructs a [`LibBuilder`] for library `name` without dependency type-set verification.
     #[deprecated(since = "2.7.0", note = "use `LibBuilder::with` instead")]
     pub fn new(
         name: impl Into<LibName>,
@@ -68,6 +77,9 @@ impl LibBuilder {
         }
     }
 
+    /// Constructs a [`LibBuilder`] for library `name` with known external dependencies and their
+    /// exported [`SemId`] sets (as returned by
+    /// [`TypeLib::to_dependency_types`](crate::TypeLib::to_dependency_types)).
     pub fn with(
         name: impl Into<LibName>,
         known_libs: impl IntoIterator<Item = (Dependency, BTreeSet<SemId>)>,
@@ -85,6 +97,7 @@ impl LibBuilder {
         }
     }
 
+    /// Transpiles Rust type `T` (and all transitive types it references) into this library builder.
     pub fn transpile<T: StrictType + StrictDumb>(self) -> Self {
         let dumb = T::strict_dumb();
         let (me, _) = self.compile_type(&dumb);
@@ -234,6 +247,8 @@ impl BuilderParent for LibBuilder {
     }
 }
 
+/// Structural field collector used by [`LibBuilder`] and [`UnionBuilder`] to transpile structs and
+/// tuples.
 pub struct StructBuilder<P: BuilderParent> {
     lib: LibName,
     name: Option<TypeName>,
@@ -243,6 +258,7 @@ pub struct StructBuilder<P: BuilderParent> {
 }
 
 impl<P: BuilderParent> StructBuilder<P> {
+    /// Constructs a [`StructBuilder`] wrapping `writer`.
     pub fn with(
         lib: LibName,
         name: Option<TypeName>,
@@ -259,6 +275,7 @@ impl<P: BuilderParent> StructBuilder<P> {
         }
     }
 
+    /// Returns the type name being built, or `"<unnamed>"` for anonymous structs/tuples.
     pub fn name(&self) -> String {
         self.name
             .as_ref()
@@ -380,6 +397,7 @@ impl<P: BuilderParent> WriteTuple for StructBuilder<P> {
     fn complete(self) -> P { self._complete() }
 }
 
+/// Structural variant collector used by [`LibBuilder`] to transpile enums and tagged unions.
 pub struct UnionBuilder {
     lib: LibName,
     name: Option<TypeName>,
@@ -408,6 +426,7 @@ impl BuilderParent for UnionBuilder {
 }
 
 impl UnionBuilder {
+    /// Creates a [`UnionBuilder`] initialized for [`StrictUnion`] `T`.
     pub fn with<T: StrictType + StrictUnion>(parent: LibBuilder) -> Self {
         UnionBuilder {
             lib: libname!(T::STRICT_LIB_NAME),
@@ -418,6 +437,7 @@ impl UnionBuilder {
         }
     }
 
+    /// Creates a [`UnionBuilder`] initialized for [`StrictEnum`] `T`.
     pub fn with_enum<T: StrictEnum>(parent: LibBuilder) -> Self
     where u8: From<T> {
         UnionBuilder {
@@ -429,6 +449,7 @@ impl UnionBuilder {
         }
     }
 
+    /// Returns the union or enum type name, or `"<unnamed>"` if anonymous.
     pub fn name(&self) -> String {
         self.name
             .as_ref()

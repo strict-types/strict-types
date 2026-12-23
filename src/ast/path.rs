@@ -21,6 +21,8 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Structural paths ([`Path`], [`Step`]) for navigating nested [`Ty`] definitions.
+
 use core::fmt::{self, Display, Formatter};
 use core::slice;
 
@@ -29,39 +31,49 @@ use amplify::confined::SmallVec;
 
 use crate::{FieldName, STRICT_TYPES_LIB, Ty, TypeRef, VariantName};
 
+/// Single navigation step along a strict type [`Path`].
 #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Display, From)]
 #[derive(StrictDumb, StrictType, StrictEncode, StrictDecode)]
 #[strict_type(lib = STRICT_TYPES_LIB, tags = order, crate)]
 pub enum Step {
+    /// Selects a named struct field (`.fieldName`).
     #[display(".{0}")]
     #[from]
     NamedField(FieldName),
 
+    /// Selects a positional tuple/struct field or union tag (`.0`).
     #[display(".{0}")]
     #[from]
     UnnamedField(u8),
 
+    /// Selects a union variant by [`VariantName`] (`.variantName`).
     #[display(".{0}")]
     #[from]
     Variant(VariantName),
 
+    /// Descends into the element type of a fixed-size array (`#`).
     #[strict_type(dumb)]
     #[display("#")]
     Index,
 
+    /// Descends into the element type of a variable-length list (`[]`).
     #[display("[]")]
     List,
 
+    /// Descends into the element type of a set (`{}`).
     #[display("{{}}")]
     Set,
 
+    /// Descends into the key type of a map (`[key]`).
     #[display("[key]")]
     MapKey,
 
+    /// Descends into the value type of a map (`[value]`).
     #[display("[value]")]
     MapValue,
 }
 
+/// Sequence of [`Step`]s addressing a nested subtype inside a [`Ty`] tree.
 #[derive(
     Wrapper, WrapperMut, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
 )]
@@ -70,10 +82,13 @@ pub enum Step {
 pub struct Path(SmallVec<Step>);
 
 impl Path {
+    /// Constructs an empty root [`Path`].
     pub fn new() -> Path { Path::default() }
 
+    /// Constructs a single-step [`Path`] containing `step`.
     pub fn with(step: Step) -> Path { Path(small_vec!(step)) }
 
+    /// Returns an iterator over the [`Step`]s in this path.
     pub fn iter(&self) -> slice::Iter<'_, Step> { self.0.iter() }
 }
 
@@ -93,18 +108,24 @@ impl Display for Path {
     }
 }
 
+/// Error returned by [`Ty::at_path`] when a [`Path`] cannot be resolved inside a [`Ty`] tree.
 #[derive(Debug, Display, Error)]
 #[display("no type path {path} exists within type {ty:?}")]
 pub struct PathError<'ty, Ref: TypeRef> {
+    /// Root [`Ty`] on which traversal was attempted.
     pub ty: &'ty Ty<Ref>,
+    /// Prefix [`Path`] up to and including the failing [`Step`].
     pub path: Path,
 }
 
 impl<'ty, Ref: TypeRef> PathError<'ty, Ref> {
+    /// Constructs a [`PathError`] for root `ty` failing at `path`.
     pub fn new(ty: &'ty Ty<Ref>, path: Path) -> Self { PathError { ty, path } }
 }
 
 impl<Ref: TypeRef> Ty<Ref> {
+    /// Traverses inline subtypes along `path`, returning the target [`Ty`] or a [`PathError`]
+    /// recording the prefix step where resolution failed.
     pub fn at_path(&self, path: &Path) -> Result<&Self, PathError<'_, Ref>> {
         let mut ty = self;
         let mut path_so_far = Path::new();
@@ -132,6 +153,7 @@ impl<Ref: TypeRef> Ty<Ref> {
         Ok(ty)
     }
 
+    /// Returns the number of direct child [`TypeRef`]s referenced by this [`Ty`] node.
     pub fn count_type_refs(&self) -> u8 {
         match self {
             Ty::Primitive(_) => 0,

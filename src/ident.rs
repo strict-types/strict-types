@@ -22,6 +22,9 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+//! Validated ASCII identifier types for strict libraries, types, struct fields, and enum/union
+//! variants.
+
 use alloc::borrow::{Borrow, Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -39,6 +42,8 @@ use crate::{
     StrictDumb, StrictEncode, StrictProduct, StrictTuple, StrictType, TypedWrite, WriteRaw,
 };
 
+/// Maximum byte length (`100`) allowed for any strict identifier ([`Ident`], [`TypeName`],
+/// [`FieldName`], [`VariantName`], and [`LibName`]).
 pub const IDENT_MAX_LEN: usize = 100;
 
 struct IdentStr<C1: AsciiCharset, C: AsciiCharset>(PhantomData<(C1, C)>);
@@ -77,11 +82,19 @@ const fn check_ident<C1: AsciiCharset>(s: &str) -> Result<(), ConfinedAsciiError
 }
 
 macro_rules! define_ident {
-    ($ty:ident, $c1:ty, $label:literal $(, $sub:ident)?) => {
+    ($(#[$meta:meta])* $ty:ident, $c1:ty, $label:literal $(, $sub:ident)?) => {
+        $(#[$meta])*
         #[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash)]
         pub struct $ty(Cow<'static, str>);
 
         impl $ty {
+            /// Constructs an identifier from a `'static` string slice, validating length
+            /// (`1..=IDENT_MAX_LEN`) and ASCII character set invariants at `const` evaluation time.
+            ///
+            /// # Panics
+            ///
+            /// Panics if `s` is empty, exceeds [`IDENT_MAX_LEN`] bytes, or contains invalid
+            /// characters for this identifier kind.
             #[inline]
             pub const fn from_static(s: &'static str) -> Self {
                 if s.is_empty() || s.len() > IDENT_MAX_LEN {
@@ -279,11 +292,45 @@ macro_rules! define_ident {
     };
 }
 
-define_ident!(Ident, AlphaUnderscore, "identifier");
-define_ident!(TypeName, AlphaUpperUnderscore, "type name", subtype);
-define_ident!(FieldName, AlphaLowerUnderscore, "field name", subtype);
-define_ident!(VariantName, AlphaLowerUnderscore, "variant name", subtype);
-define_ident!(LibName, AlphaUpperUnderscore, "library name", subtype);
+define_ident!(
+    /// General strict identifier (`1..=100` ASCII characters, starting with an ASCII letter or `_`
+    /// and followed by ASCII alphanumerics or `_`).
+    Ident,
+    AlphaUnderscore,
+    "identifier"
+);
+define_ident!(
+    /// Strict type name (`1..=100` ASCII characters, starting with an uppercase ASCII letter or
+    /// `_` and followed by ASCII alphanumerics or `_`).
+    TypeName,
+    AlphaUpperUnderscore,
+    "type name",
+    subtype
+);
+define_ident!(
+    /// Strict struct field name (`1..=100` ASCII characters, starting with a lowercase ASCII
+    /// letter or `_` and followed by ASCII alphanumerics or `_`).
+    FieldName,
+    AlphaLowerUnderscore,
+    "field name",
+    subtype
+);
+define_ident!(
+    /// Strict enum or union variant name (`1..=100` ASCII characters, starting with a lowercase
+    /// ASCII letter or `_` and followed by ASCII alphanumerics or `_`).
+    VariantName,
+    AlphaLowerUnderscore,
+    "variant name",
+    subtype
+);
+define_ident!(
+    /// Strict type library name (`1..=100` ASCII characters, starting with an uppercase ASCII
+    /// letter or `_` and followed by ASCII alphanumerics or `_`).
+    LibName,
+    AlphaUpperUnderscore,
+    "library name",
+    subtype
+);
 
 #[cfg(test)]
 mod test {

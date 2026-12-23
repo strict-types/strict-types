@@ -45,41 +45,58 @@ use crate::{
     StrictSum, StrictTuple, StrictType, StrictUnion, TypeName, Variant, VariantName,
 };
 
+/// Reserved pseudo-library name (`"_"`) marking anonymous embedded types (primitives, tuples,
+/// arrays, `Option`, and confined collections).
 pub const LIB_EMBEDDED: &str = "_";
+/// Canonical library name (`"Std"`) of the strict types standard library.
 pub const LIB_NAME_STD: &str = "Std";
+/// Canonical library name (`"StrictTypes"`) of the self-describing strict schema library.
 pub const STRICT_TYPES_LIB: &str = "StrictTypes";
 
+/// Marker trait for parent writers and builders returned upon completing a compound type
+/// definition or value write.
 pub trait TypedParent: Sized {}
 
+/// Visitor-style writer used by [`StrictType::strict_build`] to introspect type schemas and/or
+/// serialize typed values.
 #[allow(unused_variables)]
 pub trait TypedWrite: Sized {
+    /// Writer handling unnamed fields of a tuple or newtype.
     type TupleWriter: WriteTuple<Parent = Self>;
+    /// Writer handling named fields of a struct.
     type StructWriter: WriteStruct<Parent = Self>;
+    /// Definer declaring all variants of a tagged union prior to writing its active variant.
     type UnionDefiner: DefineUnion<Parent = Self>;
 
+    /// Defines and writes a tagged union `T` via `inner`.
     fn write_union<T: StrictUnion>(
         self,
         inner: impl FnOnce(Self::UnionDefiner) -> Result<Self, IoError>,
     ) -> Result<Self, IoError>;
 
+    /// Writes a primitive (unit-only) enum `value`.
     fn write_enum<T: StrictEnum>(self, value: T) -> Result<Self, IoError>
     where u8: From<T>;
 
+    /// Writes a named tuple or newtype `T` via `inner`.
     fn write_tuple<T: StrictTuple>(
         self,
         inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError>;
 
+    /// Writes a named-field struct `T` via `inner`.
     fn write_struct<T: StrictStruct>(
         self,
         inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError>;
 
+    /// Writes a unit struct or zero-sized unit type `T`.
     #[inline]
     fn write_unit<T: StrictType>(self) -> Result<Self, IoError> {
         Ok(self.register_primitive(Primitive::UNIT))
     }
 
+    /// Convenience helper writing a single-field newtype `T` wrapping `value`.
     #[inline]
     fn write_newtype<T: StrictTuple>(self, value: &impl StrictType) -> Result<Self, IoError> {
         self.write_tuple::<T>(|writer| Ok(writer.write_field(value)?.complete()))
@@ -132,90 +149,136 @@ pub trait TypedWrite: Sized {
     }
 }
 
+/// Schema definer for positional fields of a tuple variant inside a union.
 pub trait DefineTuple: Sized {
+    /// Enclosing builder returned when all tuple fields have been declared.
     type Parent: TypedParent;
+    /// Appends a positional field of type `T` to the tuple definition.
     fn define_field<T: StrictType + StrictDumb>(self) -> Self;
+    /// Finishes defining the tuple and returns the enclosing [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Value and schema writer for positional fields of a tuple or tuple union variant.
 pub trait WriteTuple: Sized {
+    /// Enclosing writer returned when all tuple fields have been written.
     type Parent: TypedParent;
+    /// Writes the next positional field `value`.
     fn write_field(self, value: &impl StrictType) -> Result<Self, IoError>;
+    /// Finishes writing the tuple and returns the enclosing [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Schema definer for named fields of a struct variant inside a union.
 pub trait DefineStruct: Sized {
+    /// Enclosing builder returned when all struct fields have been declared.
     type Parent: TypedParent;
+    /// Appends a named field `name` of type `T` to the struct definition.
     fn define_field<T: StrictType + StrictDumb>(self, name: FieldName) -> Self;
+    /// Finishes defining the struct and returns the enclosing [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Value and schema writer for named fields of a struct or struct union variant.
 pub trait WriteStruct: Sized {
+    /// Enclosing writer returned when all struct fields have been written.
     type Parent: TypedParent;
+    /// Writes named field `name` with `value` in declaration order.
     fn write_field(self, name: FieldName, value: &impl StrictType) -> Result<Self, IoError>;
+    /// Finishes writing the struct and returns the enclosing [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Schema definer declaring all variants of a primitive (unit-only) enum.
 pub trait DefineEnum: Sized {
+    /// Enclosing [`TypedWrite`] returned once the enum value is written.
     type Parent: TypedWrite;
+    /// Writer transitioned into by [`Self::complete`] to record the active variant.
     type EnumWriter: WriteEnum<Parent = Self::Parent>;
+    /// Declares a unit enum variant with `name`.
     fn define_variant(self, name: VariantName) -> Self;
+    /// Finishes declaring all enum variants and transitions into [`Self::EnumWriter`].
     fn complete(self) -> Self::EnumWriter;
 }
 
+/// Value writer recording the active variant of a primitive (unit-only) enum.
 pub trait WriteEnum: Sized {
+    /// Enclosing [`TypedWrite`] returned once the enum variant is written.
     type Parent: TypedWrite;
+    /// Writes the active enum variant identified by `name`.
     fn write_variant(self, name: VariantName) -> Result<Self, IoError>;
+    /// Finishes writing the enum and returns [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Schema definer declaring all variants of a tagged union before writing its active variant.
 pub trait DefineUnion: Sized {
+    /// Enclosing [`TypedWrite`] returned once the union value is written.
     type Parent: TypedWrite;
+    /// Definer for tuple-style union variants.
     type TupleDefiner: DefineTuple<Parent = Self>;
+    /// Definer for struct-style union variants.
     type StructDefiner: DefineStruct<Parent = Self>;
+    /// Writer transitioned into by [`Self::complete`] to write the active union variant.
     type UnionWriter: WriteUnion<Parent = Self::Parent>;
 
+    /// Declares a unit variant `name` carrying no payload.
     fn define_unit(self, name: VariantName) -> Self;
+    /// Declares a single-field newtype variant `name` wrapping `T`.
     fn define_newtype<T: StrictType + StrictDumb>(self, name: VariantName) -> Self {
         self.define_tuple(name, |definer| definer.define_field::<T>().complete())
     }
+    /// Declares a positional tuple variant `name` via `inner`.
     fn define_tuple(
         self,
         name: VariantName,
         inner: impl FnOnce(Self::TupleDefiner) -> Self,
     ) -> Self;
+    /// Declares a named-field struct variant `name` via `inner`.
     fn define_struct(
         self,
         name: VariantName,
         inner: impl FnOnce(Self::StructDefiner) -> Self,
     ) -> Self;
 
+    /// Finishes declaring all union variants and transitions into [`Self::UnionWriter`].
     fn complete(self) -> Self::UnionWriter;
 }
 
+/// Value writer recording the active variant and payload of a tagged union.
 pub trait WriteUnion: Sized {
+    /// Enclosing [`TypedWrite`] returned once the union value is written.
     type Parent: TypedWrite;
+    /// Writer for tuple-style union variant payloads.
     type TupleWriter: WriteTuple<Parent = Self>;
+    /// Writer for struct-style union variant payloads.
     type StructWriter: WriteStruct<Parent = Self>;
 
+    /// Writes a unit union variant `name`.
     fn write_unit(self, name: VariantName) -> Result<Self, IoError>;
+    /// Writes a single-field newtype union variant `name` with payload `value`.
     fn write_newtype(self, name: VariantName, value: &impl StrictType) -> Result<Self, IoError> {
         self.write_tuple(name, |writer| Ok(writer.write_field(value)?.complete()))
     }
+    /// Writes a tuple union variant `name` via `inner`.
     fn write_tuple(
         self,
         name: VariantName,
         inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError>;
+    /// Writes a struct union variant `name` via `inner`.
     fn write_struct(
         self,
         name: VariantName,
         inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
     ) -> Result<Self, IoError>;
 
+    /// Finishes writing the union and returns [`Self::Parent`].
     fn complete(self) -> Self::Parent;
 }
 
+/// Stateful helper validating field order and completeness when defining or writing structs and
+/// tuples.
 #[derive(Debug)]
 pub struct StructWriter<P: TypedParent> {
     named_fields: Option<&'static [&'static str]>,
@@ -225,6 +288,7 @@ pub struct StructWriter<P: TypedParent> {
 }
 
 impl<P: TypedParent> StructWriter<P> {
+    /// Creates a [`StructWriter`] configured to check fields against [`StrictStruct`] `T`.
     #[inline]
     pub fn structure<T: StrictStruct>(parent: P) -> Self {
         T::strict_check_fields();
@@ -236,6 +300,7 @@ impl<P: TypedParent> StructWriter<P> {
         }
     }
 
+    /// Creates a [`StructWriter`] configured to check field count against [`StrictTuple`] `T`.
     #[inline]
     pub fn tuple<T: StrictTuple>(parent: P) -> Self {
         T::strict_check_fields();
@@ -247,6 +312,8 @@ impl<P: TypedParent> StructWriter<P> {
         }
     }
 
+    /// Creates a [`StructWriter`] for an anonymous tuple (`tuple = true`) or anonymous struct
+    /// variant (`tuple = false`).
     #[inline]
     pub fn unnamed(parent: P, tuple: bool) -> Self {
         StructWriter {
@@ -257,12 +324,15 @@ impl<P: TypedParent> StructWriter<P> {
         }
     }
 
+    /// Returns `true` if this writer tracks positional tuple fields.
     #[inline]
     pub fn is_tuple(&self) -> bool { self.tuple_fields.is_some() }
 
+    /// Returns `true` if this writer tracks named struct fields.
     #[inline]
     pub fn is_struct(&self) -> bool { !self.is_tuple() }
 
+    /// Returns the expected or accumulated number of fields.
     #[inline]
     pub fn fields_count(&self) -> u8 {
         self.tuple_fields.unwrap_or_else(|| {
@@ -272,9 +342,12 @@ impl<P: TypedParent> StructWriter<P> {
         })
     }
 
+    /// Unwraps and returns the inner parent writer without running completion assertions.
     #[inline]
     pub fn into_parent(self) -> P { self.parent }
 
+    /// Applies `f` to the inner parent writer while preserving field-tracking state, returning the
+    /// updated [`StructWriter`] alongside `f`'s auxiliary result `R`.
     #[inline]
     pub fn map_parent<R>(self, f: impl FnOnce(P) -> (P, R)) -> (Self, R) {
         let Self {
@@ -428,6 +501,7 @@ impl<P: TypedParent> WriteTuple for StructWriter<P> {
     }
 }
 
+/// Stateful helper validating variant declarations and single-variant writes for enums and unions.
 #[derive(Clone, Debug, Default)]
 pub struct UnionWriter {
     variants: BTreeMap<Variant, bool>,
@@ -435,9 +509,11 @@ pub struct UnionWriter {
 }
 
 impl UnionWriter {
+    /// Creates an empty no-op [`UnionWriter`] sink.
     #[inline]
     pub fn sink() -> Self { Self::default() }
 
+    /// Creates a [`UnionWriter`] populated with all variants declared by [`StrictSum`] `T`.
     #[inline]
     pub fn with<T: StrictSum>() -> Self {
         T::strict_check_variants();
@@ -451,12 +527,15 @@ impl UnionWriter {
         }
     }
 
+    /// Returns the map of declared [`Variant`]s to whether each variant has been defined.
     #[inline]
     pub fn variants(&self) -> &BTreeMap<Variant, bool> { &self.variants }
 
+    /// Returns `true` once a variant value has been written.
     #[inline]
     pub fn is_written(&self) -> bool { self.written }
 
+    /// Looks up the `u8` tag for variant `name`, panicking if `name` was not declared.
     #[inline]
     pub fn tag_by_name(&self, name: &VariantName) -> u8 {
         self.variants
@@ -466,6 +545,7 @@ impl UnionWriter {
             .unwrap_or_else(|| panic!("unknown variant `{name}` for union or enum"))
     }
 
+    /// Marks variant `name` as defined, panicking if unknown or already defined.
     #[inline]
     pub fn define_variant(&mut self, name: VariantName) {
         let (_, defined) = self
@@ -480,6 +560,7 @@ impl UnionWriter {
         *defined = true;
     }
 
+    /// Asserts that at least one variant exists and every declared variant has been defined.
     #[inline]
     pub fn complete_definition(&self) {
         assert!(
@@ -492,6 +573,7 @@ impl UnionWriter {
         );
     }
 
+    /// Marks variant `name` as written, panicking if unknown or if a variant was already written.
     #[inline]
     pub fn write_variant(&mut self, name: VariantName) {
         assert!(
@@ -502,6 +584,7 @@ impl UnionWriter {
         self.written = true;
     }
 
+    /// Asserts that exactly one variant value was written.
     #[inline]
     pub fn complete_write(&self) {
         assert!(
@@ -511,6 +594,8 @@ impl UnionWriter {
     }
 }
 
+/// Raw untyped byte wrapper mapped to [`Primitive::BYTE`] (distinct from numeric `u8` /
+/// [`Primitive::U8`]).
 #[derive(
     Wrapper, WrapperMut, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Debug, Default, From
 )]
