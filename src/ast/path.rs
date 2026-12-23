@@ -197,5 +197,58 @@ mod test {
         bad.push(Step::UnnamedField(5)).unwrap();
         let err = root.at_path(&bad).unwrap_err();
         assert_eq!(err.path.to_string(), ".payload.5");
+        assert!(err.to_string().contains(".payload.5"));
+
+        // Exercise remaining Step variants, Path::with / Path::iter, and count_type_refs
+        let arr_ty = Ty::<TranspileRef>::Array(Ty::U8.into(), 4);
+        assert_eq!(arr_ty.count_type_refs(), 1);
+        let p_arr = Path::with(Step::Index);
+        assert_eq!(p_arr.iter().count(), 1);
+        assert_eq!(arr_ty.at_path(&p_arr).unwrap(), &Ty::U8);
+
+        let set_ty = Ty::<TranspileRef>::Set(Ty::U16.into(), Sizing::U8);
+        assert_eq!(set_ty.count_type_refs(), 1);
+        assert_eq!(set_ty.at_path(&Path::with(Step::Set)).unwrap(), &Ty::U16);
+
+        let map_ty = Ty::<TranspileRef>::Map(Ty::U8.into(), Ty::U64.into(), Sizing::U8);
+        assert_eq!(map_ty.count_type_refs(), 2);
+        assert_eq!(map_ty.at_path(&Path::with(Step::MapKey)).unwrap(), &Ty::U8);
+        assert_eq!(
+            map_ty.at_path(&Path::with(Step::MapValue)).unwrap(),
+            &Ty::U64
+        );
+
+        let union_ty =
+            Ty::<TranspileRef>::union(variants!("alpha" => 3 => Ty::U8, "beta" => 9 => Ty::U16));
+        assert_eq!(union_ty.count_type_refs(), 2);
+        assert_eq!(
+            union_ty
+                .at_path(&Path::with(Step::Variant(vname!("alpha"))))
+                .unwrap(),
+            &Ty::U8
+        );
+        assert_eq!(
+            union_ty
+                .at_path(&Path::with(Step::UnnamedField(9)))
+                .unwrap(),
+            &Ty::U16
+        );
+
+        let expected_tuple = Ty::<TranspileRef>::tuple(fields!(
+            Ty::U16.into(),
+            Ty::<TranspileRef>::List(Ty::U32.into(), Sizing::U8).into()
+        ));
+        assert_eq!(
+            root.at_path(&Path::with(Step::UnnamedField(0))).unwrap(),
+            &expected_tuple
+        );
+        assert_eq!(root.count_type_refs(), 1);
+        assert_eq!(Ty::<TranspileRef>::UNIT.count_type_refs(), 0);
+        assert_eq!(Ty::<TranspileRef>::UNICODE.count_type_refs(), 0);
+        assert_eq!(
+            Ty::<TranspileRef>::enumerate(variants!("a", "b")).count_type_refs(),
+            0
+        );
+        assert!(Ty::<TranspileRef>::UNIT.at_path(&p_arr).is_err());
     }
 }

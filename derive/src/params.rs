@@ -1396,3 +1396,743 @@ impl TryFrom<DeriveInput> for StrictDerive {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use syn::punctuated::Punctuated;
+    use syn::{PathSegment, Token, TypeGroup, TypePath};
+
+    use super::*;
+
+    #[test]
+    fn rule_pair_runtime_init_and_merge_combinations() {
+        let pair = RulePair::new();
+
+        let plain: DeriveInput = parse_quote! {
+            struct Plain(u8);
+        };
+        let (st, se) = pair
+            .merge(&plain.attrs, enc_struct_container_rules)
+            .unwrap();
+        assert!(st.is_none());
+        assert!(se.is_none());
+
+        let only_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            struct OnlySt(u8);
+        };
+        let (st, se) = pair
+            .merge(&only_st.attrs, enc_struct_container_rules)
+            .unwrap();
+        assert!(st.is_some());
+        assert!(se.is_none());
+
+        let only_se: DeriveInput = parse_quote! {
+            #[strict_encoding(max_len = 8)]
+            struct OnlySe(u8);
+        };
+        let (st, se) = pair
+            .merge(&only_se.attrs, enc_struct_container_rules)
+            .unwrap();
+        assert!(st.is_none());
+        assert!(se.is_some());
+
+        let both: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            #[strict_encoding(max_len = 8)]
+            struct Both(u8);
+        };
+        let (st, se) = pair.merge(&both.attrs, enc_struct_container_rules).unwrap();
+        assert!(st.is_some());
+        assert!(se.is_some());
+    }
+
+    #[test]
+    fn validate_field_count_unit_empty_max_and_overflow() {
+        let err = ParsedFields::Unit
+            .validate_field_count(Span::call_site(), "unit")
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("unit must contain at least one non-skipped field")
+        );
+
+        let make_unnamed = |n: usize| {
+            ParsedFields::Unnamed(
+                (0..n)
+                    .map(|_| UnnamedFieldInfo {
+                        ty: parse_quote!(u8),
+                        attr: FieldAttr::default(),
+                    })
+                    .collect(),
+            )
+        };
+        assert_eq!(
+            make_unnamed(255)
+                .validate_field_count(Span::call_site(), "tuple struct")
+                .unwrap(),
+            255
+        );
+        let overflow = make_unnamed(256)
+            .validate_field_count(Span::call_site(), "tuple struct")
+            .unwrap_err();
+        assert!(
+            overflow
+                .to_string()
+                .contains("tuple struct cannot contain more than 255 non-skipped fields")
+        );
+    }
+
+    #[test]
+    fn field_and_variant_attr_errors_and_naming() {
+        let bad_named_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            struct BadNamed {
+                #[strict_type(unknown_arg)]
+                a: u8,
+            }
+        };
+        assert!(StrictDerive::try_from(bad_named_st).is_err());
+
+        let bad_named_se: DeriveInput = parse_quote! {
+            struct BadNamedEnc {
+                #[strict_encoding(unknown_arg)]
+                a: u8,
+            }
+        };
+        assert!(StrictDerive::from_encoding(bad_named_se).is_err());
+
+        let bad_unnamed_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            struct BadUnnamed(#[strict_type(rename = "nope")] u8);
+        };
+        assert!(StrictDerive::try_from(bad_unnamed_st).is_err());
+
+        let bad_unnamed_se: DeriveInput = parse_quote! {
+            struct BadUnnamedEnc(#[strict_encoding(rename = "nope")] u8);
+        };
+        assert!(StrictDerive::from_encoding(bad_unnamed_se).is_err());
+
+        let bad_var_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L", tags = order)]
+            enum BadVar {
+                #[strict_type(skip)]
+                A(u8),
+            }
+        };
+        assert!(StrictDerive::try_from(bad_var_st).is_err());
+
+        let bad_var_se: DeriveInput = parse_quote! {
+            #[strict_encoding(tags = order)]
+            enum BadVarEnc {
+                #[strict_encoding(skip)]
+                A(u8),
+            }
+        };
+        assert!(StrictDerive::from_encoding(bad_var_se).is_err());
+
+        let vattr = VariantAttr::default();
+        let digit_ident = Ident::new("_1Foo", Span::call_site());
+        assert_eq!(vattr.variant_name(&digit_ident).value(), "_1foo");
+
+        let renamed_vattr = VariantAttr {
+            rename: Some(LitStr::new("explicitVar", Span::call_site())),
+            ..VariantAttr::default()
+        };
+        assert_eq!(
+            renamed_vattr.variant_name(&digit_ident).value(),
+            "explicitVar"
+        );
+    }
+
+    #[test]
+    fn tags_and_tag_validation_in_try_from_and_from_encoding() {
+        let bad_tags_try: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L", tags = invalid)]
+            enum BadTry {
+                A,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(bad_tags_try)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("only `repr`, `order` or `custom` are allowed")
+        );
+
+        let bad_tags_enc: DeriveInput = parse_quote! {
+            #[strict_encoding(tags = invalid)]
+            enum BadEnc {
+                A,
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(bad_tags_enc)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("only `repr`, `order` or `custom` are allowed")
+        );
+
+        let dup_tags_enc: DeriveInput = parse_quote! {
+            #[strict_type(tags = order)]
+            #[strict_encoding(tags = custom)]
+            enum DupTags {
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(dup_tags_enc)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("duplicate `tags` argument")
+        );
+
+        let overflow_tag_enc: DeriveInput = parse_quote! {
+            #[strict_type(tags = custom)]
+            enum OverflowTag {
+                #[strict_type(tag = 256)]
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(overflow_tag_enc)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("must fit in `u8`")
+        );
+
+        let dup_var_tag_enc: DeriveInput = parse_quote! {
+            #[strict_type(tags = custom)]
+            enum DupVarTag {
+                #[strict_type(tag = 1)]
+                #[strict_encoding(tag = 2)]
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(dup_var_tag_enc)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("duplicate `tag` argument")
+        );
+
+        let valid_repr_order: DeriveInput = parse_quote! {
+            #[strict_encoding(tags = repr, rename = "RenamedPrim")]
+            enum EncPrim {
+                A = 0,
+            }
+        };
+        let parsed = StrictDerive::from_encoding(valid_repr_order).unwrap();
+        assert_eq!(parsed.conf.type_name, "RenamedPrim");
+
+        let valid_order_enc: DeriveInput = parse_quote! {
+            #[strict_encoding(tags = order)]
+            enum EncOrder {
+                A(u8),
+            }
+        };
+        assert!(StrictDerive::from_encoding(valid_order_enc).is_ok());
+    }
+
+    #[test]
+    fn max_len_all_forms_and_diagnostics() {
+        let ok_usize: DeriveInput = parse_quote! {
+            #[strict_type(max_len = 32usize)]
+            struct OkUsize(u8);
+        };
+        let e = StrictDerive::from_encoding(ok_usize).unwrap();
+        assert_eq!(e.conf.max_len.unwrap().to_string(), "32usize");
+
+        let bad_suffix: DeriveInput = parse_quote! {
+            #[strict_type(max_len = 32u32)]
+            struct BadSuffix(u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(bad_suffix)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("must have type `usize`")
+        );
+
+        let overflow_u128: DeriveInput = parse_quote! {
+            #[strict_type(max_len = 0x1_0000_0000_0000_0000_0000_0000_0000_0000)]
+            struct OverflowU128(u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(overflow_u128)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("not a valid non-negative integer")
+        );
+
+        let bad_lit_str: DeriveInput = parse_quote! {
+            #[strict_type(max_len = "sixteen")]
+            struct BadLitStr(u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(bad_lit_str)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("invalid `max_len` literal")
+        );
+
+        let single_ident: DeriveInput = parse_quote! {
+            #[strict_type(max_len = MAX_FRAME_LEN)]
+            struct SingleIdent(u8);
+        };
+        let e = StrictDerive::from_encoding(single_ident).unwrap();
+        assert_eq!(e.conf.max_len.unwrap().to_string(), "MAX_FRAME_LEN");
+
+        let bad_type: DeriveInput = parse_quote! {
+            #[strict_type(max_len = [u8; 4])]
+            struct BadType(u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(bad_type)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("invalid `max_len` argument")
+        );
+
+        let neg_expr: DeriveInput = parse_quote! {
+            #[strict_type(max_len = -MAX_FRAME_LEN)]
+            struct NegExpr(u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(neg_expr)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("`max_len` cannot be negative")
+        );
+
+        let block_expr: DeriveInput = parse_quote! {
+            #[strict_type(max_len = { 16 + 32 })]
+            struct BlockExpr(u8);
+        };
+        let e = StrictDerive::from_encoding(block_expr).unwrap();
+        assert_eq!(e.conf.max_len.unwrap().to_string(), "{ 16 + 32 }");
+
+        let bin_expr: DeriveInput = parse_quote! {
+            #[strict_encoding(max_len = 16 + 32)]
+            struct BinExpr(u8);
+        };
+        let e = StrictDerive::from_encoding(bin_expr).unwrap();
+        assert_eq!(e.conf.max_len.unwrap().to_string(), "{ 16 + 32 }");
+    }
+
+    #[test]
+    fn type_mentions_param_and_collect_bounds_all_shapes() {
+        let mut params = BTreeSet::new();
+        params.insert(Ident::new("T", Span::call_site()));
+        params.insert(Ident::new("U", Span::call_site()));
+
+        // Qualified self mentioning T vs path args mentioning T vs assoc type vs parenthesized
+        let qself_t: Type = parse_quote!(<T as SomeTrait>::Assoc);
+        assert!(type_mentions_param(&qself_t, &params));
+
+        let qself_arg_t: Type = parse_quote!(<u8 as SomeTrait<T>>::Assoc);
+        assert!(type_mentions_param(&qself_arg_t, &params));
+
+        let qself_assoc_t: Type = parse_quote!(<u8 as SomeTrait<'static, Item = T>>::Out);
+        assert!(type_mentions_param(&qself_assoc_t, &params));
+
+        let qself_none: Type = parse_quote!(<u8 as SomeTrait<u16>>::Out);
+        assert!(!type_mentions_param(&qself_none, &params));
+
+        let fn_tb: syn::TraitBound = parse_quote!(Fn(u16));
+        let fn_path_ty = Type::Path(TypePath {
+            attrs: Vec::new(),
+            qself: None,
+            path: fn_tb.path,
+        });
+        assert!(!type_mentions_param(&fn_path_ty, &params));
+
+        let bare_t: Type = parse_quote!(T);
+        assert!(type_mentions_param(&bare_t, &params));
+
+        let leading_colon: Type = parse_quote!(::core::option::Option<u8>);
+        assert!(!type_mentions_param(&leading_colon, &params));
+
+        // Tuple, Array, Slice, Reference, Paren, Group, BareFn/Ptr
+        let tup_ty: Type = parse_quote!((u8, T));
+        assert!(type_mentions_param(&tup_ty, &params));
+        let arr_ty: Type = parse_quote!([T; 4]);
+        assert!(type_mentions_param(&arr_ty, &params));
+        let sl_ty: Type = parse_quote!([T]);
+        assert!(type_mentions_param(&sl_ty, &params));
+        let ref_ty: Type = parse_quote!(&'a T);
+        assert!(type_mentions_param(&ref_ty, &params));
+        let paren_ty: Type = parse_quote!((T));
+        assert!(type_mentions_param(&paren_ty, &params));
+        let group_ty = Type::Group(TypeGroup {
+            attrs: Vec::new(),
+            group_token: Default::default(),
+            elem: Box::new(parse_quote!(T)),
+        });
+        assert!(type_mentions_param(&group_ty, &params));
+        let ptr_ty: Type = parse_quote!(*const T);
+        assert!(!type_mentions_param(&ptr_ty, &params));
+
+        // Empty TypePath segment list
+        let empty_path_ty = Type::Path(TypePath {
+            attrs: Vec::new(),
+            qself: None,
+            path: Path {
+                leading_colon: None,
+                segments: Punctuated::<PathSegment, Token![::]>::new(),
+            },
+        });
+        let mut out_params = BTreeSet::new();
+        let mut out_assoc = Vec::new();
+        collect_bounds(
+            &empty_path_ty,
+            &params,
+            false,
+            &mut out_params,
+            &mut out_assoc,
+        );
+        assert!(out_params.is_empty() && out_assoc.is_empty());
+
+        // Group, Paren, Tuple, Array, Slice, Reference (both skip_default_containers modes), Ptr,
+        // T::Assoc, <T as Trait>::Assoc, <u8 as Trait>::Assoc, Wrapper<'a, 4, Item = U>
+        for ty in [
+            &tup_ty,
+            &arr_ty,
+            &sl_ty,
+            &ref_ty,
+            &paren_ty,
+            &group_ty,
+            &ptr_ty,
+            &qself_t,
+            &qself_none,
+            &fn_path_ty,
+        ] {
+            collect_bounds(ty, &params, false, &mut out_params, &mut out_assoc);
+        }
+        let assoc_short: Type = parse_quote!(T::Assoc);
+        let angle_assoc: Type = parse_quote!(Holder<'static, 4, Item = U>);
+        collect_bounds(
+            &assoc_short,
+            &params,
+            false,
+            &mut out_params,
+            &mut out_assoc,
+        );
+        collect_bounds(
+            &angle_assoc,
+            &params,
+            false,
+            &mut out_params,
+            &mut out_assoc,
+        );
+        assert!(out_params.contains(&Ident::new("T", Span::call_site())));
+        assert!(out_params.contains(&Ident::new("U", Span::call_site())));
+        assert_eq!(out_assoc.len(), 2);
+
+        // Reference with skip_default_containers = true (mentions param vs doesn't)
+        let mut ref_params = BTreeSet::new();
+        let mut ref_assoc = Vec::new();
+        let plain_ref: Type = parse_quote!(&'a u8);
+        collect_bounds(&ref_ty, &params, true, &mut ref_params, &mut ref_assoc);
+        collect_bounds(&plain_ref, &params, true, &mut ref_params, &mut ref_assoc);
+        assert!(ref_params.is_empty());
+        assert_eq!(ref_assoc.len(), 1);
+
+        // Default containers skipped when skip_default_containers = true
+        let mut def_params = BTreeSet::new();
+        let mut def_assoc = Vec::new();
+        for container_ty in [
+            parse_quote!(Option<T>),
+            parse_quote!(Vec<T>),
+            parse_quote!(VecDeque<T>),
+            parse_quote!(BTreeSet<T>),
+            parse_quote!(BTreeMap<T, U>),
+            parse_quote!(PhantomData<T>),
+        ] {
+            collect_bounds(
+                &container_ty,
+                &params,
+                true,
+                &mut def_params,
+                &mut def_assoc,
+            );
+        }
+        assert!(def_params.is_empty() && def_assoc.is_empty());
+
+        // collect_parsed_fields_bounds with BoundMode::None
+        let parsed_named = ParsedFields::Named(vec![NamedFieldInfo {
+            name: Ident::new("x", Span::call_site()),
+            ty: parse_quote!(T),
+            attr: FieldAttr::default(),
+        }]);
+        collect_parsed_fields_bounds(
+            &parsed_named,
+            BoundMode::None,
+            false,
+            &params,
+            &mut BTreeSet::new(),
+            &mut Vec::new(),
+            &mut def_params,
+            &mut def_assoc,
+            &mut BTreeSet::new(),
+            &mut Vec::new(),
+        );
+        assert!(def_params.is_empty());
+    }
+
+    #[test]
+    fn prepare_generics_and_strict_type_params_edge_cases() {
+        // Struct where T is in both primary_params and type_only_params, U only in
+        // type_only_params, V::Assoc in type_only_assoc, W::Assoc in primary_assoc,
+        // X::Assoc in default_assoc, and Z in field with `dumb = ...`
+        let complex: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            struct Complex<T, U, V: Trait1, W: Trait2, X: Trait3, Z> {
+                primary_t: T,
+                #[strict_type(dumb = make_t())]
+                dumb_t: T,
+                #[strict_type(dumb = make_u())]
+                dumb_u: U,
+                #[strict_type(dumb = make_v())]
+                dumb_v_assoc: V::Assoc,
+                primary_w_assoc: W::Assoc,
+                #[strict_type(skip)]
+                skipped_x_assoc: X::Assoc,
+                #[strict_type(dumb = make_z())]
+                only_dumb_z: Z,
+            }
+        };
+        let engine = StrictDerive::try_from(complex).unwrap();
+        let ts_type = engine.derive_type().unwrap().to_string();
+        assert!(ts_type.contains("U : strict_types :: StrictType"));
+        assert!(ts_type.contains("V :: Assoc : strict_types :: StrictType"));
+        assert!(ts_type.contains("T : strict_types :: StrictType + strict_types :: StrictDumb"));
+        assert!(
+            ts_type
+                .contains("W :: Assoc : strict_types :: StrictType + strict_types :: StrictDumb")
+        );
+        assert!(ts_type.contains("X :: Assoc : :: core :: default :: Default"));
+
+        let ts_dumb = engine.derive_dumb().unwrap().to_string();
+        assert!(ts_dumb.contains("T : strict_types :: StrictDumb"));
+        assert!(!ts_dumb.contains("Z :"));
+
+        // Container-level `dumb` with skipped field in TypeStruct mode
+        let container_dumb_skip: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L", dumb = Self(make_a(), make_b()))]
+            struct ContDumb<A, B>(A, #[strict_type(skip)] B);
+        };
+        let engine = StrictDerive::try_from(container_dumb_skip).unwrap();
+        let ts = engine.derive_type().unwrap().to_string();
+        assert!(ts.contains("A : strict_types :: StrictType"));
+        assert!(!ts.contains("B :"));
+
+        // strict_type_params with lifetime bound (`T: 'static`), inline trait bounds, and where
+        // clause bounds
+        let bounds_check: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            struct Bounds<'a, A: 'static + Clone, B: StrictProduct, C>
+            where C: TypeRef + 'a
+            {
+                p1: core::marker::PhantomData<(&'a A, B, C)>,
+            }
+        };
+        let engine = StrictDerive::try_from(bounds_check).unwrap();
+        let bounded = engine.strict_type_params(BoundMode::TypeStruct);
+        assert!(!bounded.contains(&Ident::new("A", Span::call_site())));
+        assert!(bounded.contains(&Ident::new("B", Span::call_site())));
+        assert!(bounded.contains(&Ident::new("C", Span::call_site())));
+    }
+
+    #[test]
+    fn union_and_uninhabited_enum_rejected_across_parsers() {
+        let union_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            union RawU<T: Copy> {
+                a: T,
+                b: u8,
+            }
+        };
+        let eng_u_st = StrictDerive::try_from(union_st).unwrap();
+        let _ = eng_u_st.prepare_generics(BoundMode::Encode);
+        assert!(
+            eng_u_st
+                .reject_unsupported("StrictType")
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+
+        let union_se: DeriveInput = parse_quote! {
+            union RawUEnc {
+                a: u8,
+                b: u16,
+            }
+        };
+        let eng_u_se = StrictDerive::from_encoding(union_se).unwrap();
+        assert!(
+            eng_u_se
+                .reject_unsupported("StrictEncode")
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+
+        let empty_st: DeriveInput = parse_quote! {
+            #[strict_type(lib = "L")]
+            enum EmptySt<T> {}
+        };
+        let eng_e_st = StrictDerive::try_from(empty_st).unwrap();
+        let _ = eng_e_st.prepare_generics(BoundMode::Encode);
+        assert!(
+            eng_e_st
+                .reject_unsupported("StrictType")
+                .unwrap_err()
+                .to_string()
+                .contains("uninhabited enums")
+        );
+
+        let empty_se: DeriveInput = parse_quote! {
+            enum EmptySe {}
+        };
+        let eng_e_se = StrictDerive::from_encoding(empty_se).unwrap();
+        assert!(
+            eng_e_se
+                .reject_unsupported("StrictDecode")
+                .unwrap_err()
+                .to_string()
+                .contains("uninhabited enums")
+        );
+    }
+
+    #[test]
+    fn resolve_enum_diagnostics_and_const_generic_primitive() {
+        // > 256 variants
+        let many_vars = (0..257).map(|i| Ident::new(&format!("V{i}"), Span::call_site()));
+        let too_many: DeriveInput = parse_quote! {
+            #[strict_type(tags = order)]
+            enum TooMany {
+                #( #many_vars(u8), )*
+            }
+        };
+        let eng = StrictDerive::from_encoding(too_many).unwrap();
+        assert!(
+            eng.derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("more than 256 variants")
+        );
+
+        // Primitive enum with tags != repr
+        let prim_order: DeriveInput = parse_quote! {
+            #[strict_type(tags = order)]
+            enum PrimOrder {
+                A,
+                B,
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(prim_order)
+                .unwrap()
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("must always use `tags = repr`")
+        );
+
+        // Primitive enum with `tag = ...` on variant
+        let prim_var_tag: DeriveInput = parse_quote! {
+            #[strict_type(tags = repr)]
+            enum PrimVarTag {
+                #[strict_type(tag = 1)]
+                A = 1,
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(prim_var_tag)
+                .unwrap()
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("not allowed on primitive enums")
+        );
+
+        // Primitive enum with const generic parameter (inline const check)
+        let prim_const_gen: DeriveInput = parse_quote! {
+            #[strict_type(tags = repr)]
+            #[repr(u8)]
+            enum PrimConst<const N: usize> {
+                A = 0,
+                B = 1,
+            }
+        };
+        let enc_ts = StrictDerive::from_encoding(prim_const_gen)
+            .unwrap()
+            .derive_encode()
+            .unwrap()
+            .to_string();
+        assert!(enc_ts.contains("Self :: A as u128"));
+
+        // Associated enum with tags = repr
+        let assoc_repr: DeriveInput = parse_quote! {
+            #[strict_type(tags = repr)]
+            enum AssocRepr {
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(assoc_repr)
+                .unwrap()
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("associated enum types cannot use `tags = repr`")
+        );
+
+        // Associated enum with tags = custom missing variant tag
+        let assoc_missing_tag: DeriveInput = parse_quote! {
+            #[strict_type(tags = custom)]
+            enum AssocMissingTag {
+                #[strict_type(tag = 1)]
+                A(u8),
+                B(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(assoc_missing_tag)
+                .unwrap()
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("tag is required for variant `B`")
+        );
+
+        // Associated enum with duplicate tag
+        let assoc_dup_tag: DeriveInput = parse_quote! {
+            #[strict_type(tags = order)]
+            enum AssocDupTag {
+                #[strict_type(tag = 1)]
+                First(u8),
+                Second(u8),
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(assoc_dup_tag)
+                .unwrap()
+                .derive_encode()
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate variant tag `1`")
+        );
+    }
+}

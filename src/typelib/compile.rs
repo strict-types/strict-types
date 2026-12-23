@@ -217,3 +217,65 @@ impl Translate<InlineRef2> for TranspileRef {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::stl::{Bool, std_stl};
+    use crate::{LibBuilder, StrictType};
+
+    #[test]
+    fn transpile_error_conversions_and_three_level_inline_refs() {
+        let errs = [
+            TranspileError::UnknownType {
+                unknown: tn!("Missing"),
+                within: Ty::UNIT,
+            },
+            TranspileError::UnknownLib(libname!("SomeLib")),
+            TranspileError::TooManyDependencies,
+            TranspileError::TooManyTypes,
+            TranspileError::LibTooLarge(libname!("HugeLib")),
+            TranspileError::DependencyMissesType(libname!("DepLib"), SemId::UNIT, tn!("Missing")),
+        ];
+        for e in errs {
+            let ce = CompileError::from(e);
+            assert!(!ce.to_string().is_empty());
+        }
+        assert!(!CompileError::Continue.to_string().is_empty());
+
+        // Exercise 3-level inline nesting reaching InlineRef2::Named and InlineRef2::Extern:
+        // Level 1 (LibRef::Inline): Confined<Vec<...>, 0, 2>
+        // Level 2 (InlineRef::Inline): Confined<Vec<...>, 0, 2>
+        // Level 3 (InlineRef1::Inline): BTreeMap<LocalId (InlineRef2::Named), Bool
+        // (InlineRef2::Extern)>
+        #[derive(
+            Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Debug, Default, StrictType
+        )]
+        #[strict_type(lib = "TestInlineDepth", crate)]
+        struct LocalId(u16);
+
+        #[allow(clippy::type_complexity)]
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestInlineDepth", crate)]
+        struct MaxDepthOk {
+            data: amplify::confined::Confined<
+                Vec<
+                    amplify::confined::Confined<
+                        Vec<amplify::confined::Confined<BTreeMap<LocalId, Bool>, 0, 2>>,
+                        0,
+                        2,
+                    >,
+                >,
+                0,
+                2,
+            >,
+        }
+
+        let lib = LibBuilder::with("TestInlineDepth", [std_stl().to_dependency_types()])
+            .transpile::<MaxDepthOk>()
+            .compile()
+            .unwrap();
+        let sym = lib.to_symbolic().unwrap();
+        assert_eq!(sym.compile().unwrap(), lib);
+    }
+}

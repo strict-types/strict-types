@@ -800,6 +800,83 @@ mod test {
         assert!("1.0.0-01".parse::<SemVer>().is_err());
         assert!("1.0.0-".parse::<SemVer>().is_err());
         assert!("1.0.0+".parse::<SemVer>().is_err());
+        assert!("1.0".parse::<SemVer>().is_err());
+        assert!("1.0.0.0".parse::<SemVer>().is_err());
+        assert!("1.0.70000".parse::<SemVer>().is_err());
+        let huge_num = alloc::format!("1.0.0-{}", "9".repeat(45));
+        assert!(huge_num.parse::<SemVer>().is_err());
+
+        // Multi-fragment pre-release and build metadata formatting + total Ord
+        let multi: SemVer = "2.1.3-rc.1.x+2026.01.sha".parse().unwrap();
+        assert_eq!(multi.to_string(), "2.1.3-rc.1.x+2026.01.sha");
+        let base = SemVer::new(2, 1, 3);
+        assert_eq!(base.to_string(), "2.1.3");
+        assert_eq!(base.precedence_cmp(&multi), Ordering::Greater);
+        assert_eq!(
+            base.precedence_cmp(&SemVer::new(1, 9, 9)),
+            Ordering::Greater
+        );
+        assert!(rel < rel_b); // total Ord compares build metadata as tie-breaker
+        assert!(alpha_beta > alpha1); // Ident > Digits branch in PreFragment::cmp
+    }
+
+    #[test]
+    fn sizing_stl_format_variant_and_urn_helpers() {
+        use alloc::string::String;
+        use core::str::FromStr;
+
+        use crate::{SemId, StlFormat, TypeLibId, Urn};
+
+        let fixed = Sizing::fixed(8);
+        assert!(fixed.is_fixed());
+        assert!(!Sizing::U8.is_fixed());
+        assert!(fixed.check(8));
+        assert!(!fixed.check(7));
+        assert!(!fixed.check(9));
+        assert_eq!(Sizing::U16.to_string(), "");
+        assert_eq!(fixed.to_string(), " ^ 8");
+        assert_eq!(Sizing::U8.to_string(), " ^ ..0xff");
+        assert_eq!(Sizing::U16_NONEMPTY.to_string(), " ^ 1..");
+        assert_eq!(Sizing::U8_NONEMPTY.to_string(), " ^ 1..0xff");
+
+        assert_eq!(Variant::none(), Variant::named(0, vname!("none")));
+        assert_eq!(Variant::some(), Variant::named(1, vname!("some")));
+
+        assert_eq!(StlFormat::from_str("stl").unwrap(), StlFormat::Binary);
+        assert_eq!(StlFormat::from_str("sty").unwrap(), StlFormat::Source);
+        assert_eq!(String::from(StlFormat::Binary), "stl");
+        assert_eq!(StlFormat::try_from("sty").unwrap(), StlFormat::Source);
+        let err = StlFormat::from_str("toml").unwrap_err();
+        assert!(err.to_string().contains("toml"));
+        #[cfg(feature = "armor")]
+        assert_eq!(StlFormat::from_str("sta").unwrap(), StlFormat::Armored);
+
+        let u_type = Urn::from(SemId::UNIT);
+        assert!(u_type.to_string().starts_with("urn:sten:id:semid:"));
+        assert!(alloc::format!("{u_type:#}").starts_with("urn:sten:id:"));
+
+        let lib_id = TypeLibId::from_byte_array([0x11; 32]);
+        let u_lib = Urn::from(lib_id);
+        assert!(u_lib.to_string().starts_with("urn:sten:lib:stl:"));
+        assert!(alloc::format!("{u_lib:#}").starts_with("urn:sten:lib:"));
+    }
+
+    #[cfg(feature = "armor")]
+    #[test]
+    fn strict_armor_default_methods_and_invalid_id() {
+        use armor::AsciiArmor as _;
+
+        use crate::StrictArmor as _;
+        use crate::stl::std_stl;
+
+        let std = std_stl();
+        assert!(!std.checksum_armor());
+        let armored = std.to_ascii_armored_string();
+        let bad_id = armored.replacen(&alloc::format!("Id: {}", std.id()), "Id: not-a-baid64", 1);
+        assert!(matches!(
+            crate::TypeLib::from_ascii_armored_str(&bad_id),
+            Err(crate::StrictArmorError::InvalidId(_))
+        ));
     }
 
     #[cfg(feature = "serde")]

@@ -883,3 +883,151 @@ impl Display for EnumVariants {
         writeln!(f)
     }
 }
+
+#[cfg(test)]
+mod test {
+    use alloc::string::ToString as _;
+    use alloc::vec::Vec;
+
+    use super::*;
+    use crate::{SemId, TranspileRef};
+
+    #[derive(
+        Clone,
+        Eq,
+        PartialEq,
+        Debug,
+        Default,
+        StrictType,
+        StrictEncode,
+        StrictDecode
+    )]
+    #[strict_type(lib = "TestRef", crate)]
+    struct MinimalRef(u8);
+    impl TypeRef for MinimalRef {}
+
+    #[test]
+    fn ty_predicates_wrappers_and_collection_accessors() {
+        // Default TypeRef methods
+        let mr = MinimalRef(0);
+        assert_eq!(mr.as_ty(), None);
+        assert_eq!(mr.type_refs().count(), 0);
+        assert!(!mr.is_compound());
+        assert!(!mr.is_byte());
+        assert!(!mr.is_unicode_char());
+
+        // Constructors and classification predicates
+        let enum_printable: EnumVariants = {
+            let mut s = BTreeSet::new();
+            s.insert(Variant::named(b'A', vname!("a")));
+            s.insert(Variant::named(b'B', vname!("b")));
+            EnumVariants::try_from(s).unwrap()
+        };
+        let ty_enum = Ty::<SemId>::enumerate(enum_printable.clone());
+        assert!(ty_enum.is_char_enum());
+        assert!(ty_enum.is_compound());
+        assert!(!ty_enum.is_primitive());
+        assert!(!ty_enum.is_collection());
+
+        // Full 128-variant ASCII enum (`0 = nul` .. `127 = del`) branch in `is_char_enum`
+        let mut full_ascii = BTreeSet::new();
+        full_ascii.insert(Variant::named(0, vname!("nul")));
+        for tag in 1u8..127 {
+            full_ascii.insert(Variant::named(tag, vname!("v_{}", tag)));
+        }
+        full_ascii.insert(Variant::named(127, vname!("del")));
+        let ty_ascii_128 = Ty::<SemId>::enumerate(EnumVariants::try_from(full_ascii).unwrap());
+        assert!(ty_ascii_128.is_char_enum());
+
+        // 1-tuple wrapping char enum in `is_char_enum` and `as_wrapped_ty`
+        let wrapped_char = Ty::<TranspileRef>::tuple(fields!(ty_enum_transpile()));
+        assert!(wrapped_char.is_char_enum());
+        assert!(wrapped_char.is_newtype());
+        assert!(wrapped_char.as_wrapped_ty().is_some());
+        assert!(!Ty::<SemId>::U8.is_char_enum());
+        assert!(Ty::<SemId>::U8.is_primitive());
+        assert!(Ty::<SemId>::UNICODE.is_primitive());
+        assert!(Ty::<SemId>::UNICODE.is_unicode_char());
+        assert!(Ty::<SemId>::BYTE.is_byte());
+        assert!(Ty::<SemId>::U8.is_byte());
+
+        let list_ty = Ty::<SemId>::list(SemId::U8, Sizing::U8);
+        let set_ty = Ty::<SemId>::set(SemId::U8, Sizing::U8);
+        let map_ty = Ty::<SemId>::map(SemId::U8, SemId::BYTE, Sizing::U8);
+        let byte_arr = Ty::<SemId>::Array(SemId::BYTE, 32);
+        assert!(list_ty.is_collection());
+        assert!(set_ty.is_collection());
+        assert!(map_ty.is_collection());
+        assert!(byte_arr.is_collection());
+        assert!(byte_arr.is_byte_array());
+
+        // NamedFields Wrapper / Display / IntoIterator / accessors
+        let nf: NamedFields<SemId> = fields!("first" => SemId::U8, "second" => SemId::BYTE);
+        assert_eq!(
+            nf.to_string(),
+            alloc::format!("first {}, second {}", SemId::U8, SemId::BYTE)
+        );
+        let nf_inner = nf.as_inner().clone();
+        let nf_rebuilt = NamedFields::from_inner(nf_inner);
+        assert_eq!(nf_rebuilt.ty_by_pos(0), Some(&SemId::U8));
+        assert_eq!(nf_rebuilt.ty_by_name(&fname!("first")), Some(&SemId::U8));
+        let nf_vec: Vec<_> = nf_rebuilt.clone().into_inner();
+        assert_eq!(nf_vec.len(), 2);
+        let nf_iter_owned: Vec<_> = nf_rebuilt.clone().into_iter().collect();
+        assert_eq!(nf_iter_owned.len(), 2);
+        let _: <NamedFields<SemId> as Wrapper>::Inner = Wrapper::into_inner(nf_rebuilt);
+
+        // UnnamedFields Wrapper / IntoIterator / into_inner
+        let uf: UnnamedFields<SemId> = fields!(SemId::U8, SemId::BYTE);
+        let uf_rebuilt = UnnamedFields::from_inner(uf.as_inner().clone());
+        assert_eq!(uf_rebuilt.clone().into_inner().len(), 2);
+        assert_eq!(uf_rebuilt.clone().into_iter().count(), 2);
+        let _: <UnnamedFields<SemId> as Wrapper>::Inner = Wrapper::into_inner(uf_rebuilt);
+
+        // UnionVariants accessors & single-variant / compound Display
+        let single_uv: UnionVariants<TranspileRef> = variants!("only" => 5 => Ty::U8);
+        assert!(single_uv.to_string().contains("only#5 U8 | (|)"));
+        let compound_inner: TranspileRef =
+            Ty::<TranspileRef>::tuple(fields!(Ty::U8.into(), Ty::U16.into())).into();
+        let comp_uv: UnionVariants<TranspileRef> =
+            variants!("first" => 0 => compound_inner.clone(), "second" => 4 => compound_inner);
+        let comp_str = comp_uv.to_string();
+        assert!(comp_str.contains("(U8, U16)"));
+        assert!(comp_str.contains("second#4 (U8, U16)"));
+
+        let uv_rebuilt = UnionVariants::from_inner(comp_uv.as_inner().clone());
+        assert!(uv_rebuilt.has_tag(0));
+        assert!(!uv_rebuilt.has_tag(2));
+        assert!(uv_rebuilt.by_tag(4).is_some());
+        assert!(uv_rebuilt.by_name(&vname!("first")).is_some());
+        assert_eq!(uv_rebuilt.tag_by_name(&vname!("second")), Some(4));
+        assert_eq!(uv_rebuilt.name_by_tag(4), Some(&vname!("second")));
+        assert_eq!(uv_rebuilt.name_by_pos(0), Some(&vname!("first")));
+        assert_eq!(uv_rebuilt.clone().into_keys().count(), 2);
+        assert_eq!(uv_rebuilt.clone().into_values().count(), 2);
+        assert_eq!(uv_rebuilt.clone().into_inner().len(), 2);
+        let _: <UnionVariants<TranspileRef> as Wrapper>::Inner = Wrapper::into_inner(uv_rebuilt);
+
+        // EnumVariants accessors & single-variant / non-zero tag Display
+        let single_ev: EnumVariants = {
+            let mut s = BTreeSet::new();
+            s.insert(Variant::named(3, vname!("solo")));
+            EnumVariants::try_from(s).unwrap()
+        };
+        assert_eq!(single_ev.to_string(), "solo#3 | (|)\n");
+        assert_eq!(single_ev.tag_by_name(&vname!("solo")), Some(3));
+        assert_eq!(single_ev.name_by_tag(3), Some(&vname!("solo")));
+        assert!(single_ev.has_tag(3));
+        assert!(single_ev.has_name(&vname!("solo")));
+        assert!(single_ev.by_tag(3).is_some());
+        assert!(single_ev.by_name(&vname!("solo")).is_some());
+        assert_eq!(single_ev.into_inner().len(), 1);
+        assert_eq!(enum_printable.into_iter().count(), 2);
+    }
+
+    fn ty_enum_transpile() -> TranspileRef {
+        let mut s = BTreeSet::new();
+        s.insert(Variant::named(b'a', vname!("a")));
+        Ty::<TranspileRef>::enumerate(EnumVariants::try_from(s).unwrap()).into()
+    }
+}

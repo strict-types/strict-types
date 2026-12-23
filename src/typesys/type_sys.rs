@@ -276,3 +276,80 @@ impl crate::StrictArmor for TypeSystem {
 }
 #[cfg(feature = "armor")]
 crate::util::strict_armor::impl_ascii_armor!(TypeSystem);
+
+#[cfg(test)]
+mod test {
+    use alloc::string::ToString as _;
+
+    use super::*;
+    use crate::SystemBuilder;
+    use crate::stl::{std_stl, strict_types_stl};
+
+    #[test]
+    fn type_fqn_spec_extract_rstring_index_and_display() {
+        let fqn = TypeFqn::from("StrictTypes.Ident");
+        assert_eq!(fqn.to_string(), "StrictTypes.Ident");
+        let spec_fqn = TypeSpec::from("StrictTypes.Ident");
+        assert_eq!(spec_fqn.to_string(), "StrictTypes.Ident");
+        let spec_id = TypeSpec::from(SemId::UNIT);
+        assert_eq!(spec_id.to_string(), SemId::UNIT.to_string());
+
+        let sys = SystemBuilder::new()
+            .import(strict_types_stl())
+            .unwrap()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let ident_id = *sys.resolve("StrictTypes.Ident").unwrap();
+        let ts = sys.into_type_system();
+
+        // Index<SemId> and Display for TypeSystem
+        let ident_ty = &ts[ident_id];
+        assert!(ident_ty.is_newtype());
+        let ts_disp = ts.to_string();
+        assert!(ts_disp.contains("typesys --"));
+
+        // `Ident` wraps an unnamed 2-tuple `(AlphaUnderscore, [AlphaNumUnderscore ^ ..0x63])`
+        let Ty::Tuple(wrapper_fields) = ident_ty else {
+            panic!("Ident must be a newtype tuple");
+        };
+        assert!(!ts.is_rstring(wrapper_fields).unwrap());
+        let inner_rstr_ty = &ts[wrapper_fields[0]];
+        let Ty::Tuple(rstr_fields) = inner_rstr_ty else {
+            panic!("Ident inner type must be a 2-tuple RStr");
+        };
+        assert!(ts.is_rstring(rstr_fields).unwrap());
+        let (_, sizing) = ts.rstring_sizing(rstr_fields).unwrap().unwrap();
+        assert_eq!(sizing, Sizing::new(1, 100));
+
+        // 2-tuple whose second element is NOT a Ty::List returns Ok(None) / Ok(false)
+        let non_list_fields: UnnamedFields<SemId> = fields!(ident_id, ident_id);
+        assert_eq!(ts.rstring_sizing(&non_list_fields).unwrap(), None);
+        assert!(!ts.is_rstring(&non_list_fields).unwrap());
+
+        // Missing SemId in rstring_sizing / extract returns Err(UnknownType)
+        let missing = SemId::from_byte_array([0xFE; 32]);
+        let missing_fields: UnnamedFields<SemId> = fields!(ident_id, missing);
+        assert!(ts.is_rstring(&missing_fields).is_err());
+        let err = ts.extract([missing]).unwrap_err();
+        assert!(err.to_string().contains(&missing.to_string()));
+
+        // TypeSystem::extend
+        let mut sub_a = ts.extract([ident_id]).unwrap();
+        let count_before = sub_a.count_types();
+        sub_a.extend(ts.clone()).unwrap();
+        assert!(sub_a.count_types() > count_before);
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid fully qualified type name")]
+    fn type_fqn_without_dot_panics() { let _ = TypeFqn::from("InvalidNoDot"); }
+
+    #[test]
+    #[should_panic(expected = "is not a part of the type system")]
+    fn type_system_index_missing_panics() {
+        let ts = TypeSystem::new();
+        let _ = &ts[SemId::UNIT];
+    }
+}

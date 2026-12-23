@@ -197,3 +197,119 @@ impl StrictDerive {
         Ok(self.impl_trait(quote!(StrictDecode), BoundMode::Decode, body))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use syn::{DeriveInput, parse_quote};
+
+    use super::*;
+
+    #[test]
+    fn reject_unit_union_uninhabited_and_all_skipped() {
+        let unit: DeriveInput = parse_quote! {
+            struct UnitType;
+        };
+        assert!(
+            StrictDerive::from_encoding(unit)
+                .unwrap()
+                .derive_decode()
+                .unwrap_err()
+                .to_string()
+                .contains("StrictDecode must not be derived on unit types")
+        );
+
+        let raw_union: DeriveInput = parse_quote! {
+            union RawUnion {
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(raw_union)
+                .unwrap()
+                .derive_decode()
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+
+        let uninhabited: DeriveInput = parse_quote! {
+            enum EmptyEnum {}
+        };
+        assert!(
+            StrictDerive::from_encoding(uninhabited)
+                .unwrap()
+                .derive_decode()
+                .unwrap_err()
+                .to_string()
+                .contains("uninhabited enums")
+        );
+
+        let all_skipped_named: DeriveInput = parse_quote! {
+            struct AllSkipped {
+                #[strict_type(skip)]
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::from_encoding(all_skipped_named)
+                .unwrap()
+                .derive_decode()
+                .unwrap_err()
+                .to_string()
+                .contains("non-skipped field")
+        );
+
+        let all_skipped_tuple: DeriveInput = parse_quote! {
+            struct AllSkippedTuple(#[strict_encoding(skip)] u8);
+        };
+        assert!(
+            StrictDerive::from_encoding(all_skipped_tuple)
+                .unwrap()
+                .derive_decode()
+                .unwrap_err()
+                .to_string()
+                .contains("non-skipped field")
+        );
+    }
+
+    #[test]
+    fn decode_primitive_and_associated_enums_all_variant_shapes() {
+        let prim: DeriveInput = parse_quote! {
+            #[strict_type(tags = repr)]
+            #[repr(u8)]
+            enum Prim {
+                Zero = 0,
+                One = 1,
+            }
+        };
+        let ts = StrictDerive::from_encoding(prim)
+            .unwrap()
+            .derive_decode()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("EnumTagNotKnown (\"Prim\" , wrong ,)"));
+
+        let assoc: DeriveInput = parse_quote! {
+            #[strict_encoding(tags = order, rename = "WireAssoc")]
+            enum Assoc {
+                Empty,
+                Tuple(u8, #[strict_type(skip)] u16, u32),
+                Named {
+                    a: u8,
+                    #[strict_encoding(skip)]
+                    skipped: u32,
+                },
+            }
+        };
+        let ts = StrictDerive::from_encoding(assoc)
+            .unwrap()
+            .derive_decode()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("0u8 => :: core :: result :: Result :: Ok (Self :: Empty)"));
+        assert!(ts.contains(
+            "Self :: Tuple (__field_0 , :: core :: default :: Default :: default () , __field_2)"
+        ));
+        assert!(ts.contains("UnionTagNotKnown (\"WireAssoc\" , wrong ,)"));
+    }
+}

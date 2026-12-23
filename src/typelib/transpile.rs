@@ -774,3 +774,73 @@ impl WriteEnum for UnionBuilder {
         self._complete_enum()
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::Byte;
+    use crate::stl::{Bool, std_stl};
+
+    #[test]
+    #[allow(deprecated)]
+    fn deprecated_new_builder_and_local_unnamed_and_direct_extern_report() {
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "LegacyConsumer", crate)]
+        struct UsesStdBool(Bool);
+
+        let std_dep = std_stl().to_dependency();
+        let sym = LibBuilder::new("LegacyConsumer", [std_dep])
+            .transpile::<UsesStdBool>()
+            .compile_symbols()
+            .unwrap();
+        assert!(sym.types().contains_key(&tn!("UsesStdBool")));
+
+        // Local StrictType returning `strict_name() -> None`
+        #[derive(Default)]
+        struct LocalAnon;
+        impl StrictType for LocalAnon {
+            const STRICT_LIB_NAME: &'static str = "AnonLib";
+            fn strict_name() -> Option<TypeName> { None }
+            fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+                writer.write_unit::<Self>()
+            }
+        }
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "AnonLib", crate)]
+        struct HoldsLocalAnon(LocalAnon);
+
+        let anon_lib = LibBuilder::with("AnonLib", None)
+            .transpile::<HoldsLocalAnon>()
+            .compile()
+            .unwrap();
+        assert!(anon_lib.types.contains_key(&tn!("HoldsLocalAnon")));
+
+        // Direct `report_compiled` for an external type + StructBuilder/UnionBuilder `name()`
+        let b = LibBuilder::with("DirectLib", None);
+        let ub = UnionBuilder::with::<Option<u8>>(b);
+        assert_eq!(ub.name(), "<unnamed>");
+        let sw = StructWriter::unnamed(LibBuilder::with("DirectLib", None), true);
+        let sb = StructBuilder::with(libname!("DirectLib"), None, sw, false);
+        assert_eq!(sb.name(), "<unnamed>");
+        let b = sb.writer.into_parent().report_compiled(
+            libname!("OtherLib"),
+            Some(tn!("ExtUnit")),
+            Ty::UNIT,
+        );
+        assert!(b.extern_types.contains_key(&libname!("OtherLib")));
+    }
+
+    #[test]
+    #[should_panic(expected = "maps clearly can't have `Byte` as a key")]
+    fn byte_map_key_is_rejected() {
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "BadMapKey", crate)]
+        struct BadMap(Confined<BTreeMap<Byte, u8>, 0, 4>);
+
+        let _ = LibBuilder::with("BadMapKey", None).transpile::<BadMap>();
+    }
+
+    #[test]
+    #[should_panic(expected = "library builder has no types")]
+    fn empty_lib_builder_panics() { let _ = LibBuilder::with("EmptyLib", None).compile_symbols(); }
+}

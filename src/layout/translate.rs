@@ -159,3 +159,96 @@ impl TypeInfo {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use alloc::collections::{BTreeMap, BTreeSet};
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    use amplify::confined::Confined;
+
+    use crate::stl::{AlphaNum, AlphaUpper, ConfinedAscii, HexLower, TinyAscii, std_stl};
+    use crate::{LibBuilder, SystemBuilder};
+
+    #[test]
+    fn translate_all_nested_cases_and_item_roles() {
+        #[derive(
+            Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Debug, Default, StrictType
+        )]
+        #[strict_type(lib = "TestVesperTrans", crate)]
+        struct KeyId(u16, u16);
+
+        #[derive(
+            Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Debug, Default, StrictType
+        )]
+        #[strict_type(lib = "TestVesperTrans", crate)]
+        struct ValData(u32, u32);
+
+        #[derive(
+            Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Debug, Default, StrictType
+        )]
+        #[strict_type(lib = "TestVesperTrans", crate)]
+        struct WrappedU16(u16);
+
+        #[derive(StrictDumb, StrictType)]
+        #[strict_type(
+            lib = "TestVesperTrans",
+            dumb = Self {
+                ch: HexLower::Zero,
+                wrapped: WrappedU16(0),
+                homog_ascii: TinyAscii::new(),
+                heterog_ascii: ConfinedAscii::try_from_str("A1").unwrap(),
+                raw_bytes: Confined::default(),
+                utf8_text: Confined::default(),
+                nested_sets: Confined::default(),
+                named_map: Confined::default(),
+            },
+            crate
+        )]
+        struct RichLayout {
+            ch: HexLower,
+            wrapped: WrappedU16,
+            homog_ascii: TinyAscii<HexLower>,
+            heterog_ascii: ConfinedAscii<1, 8, AlphaUpper, AlphaNum>,
+            raw_bytes: Confined<Vec<u8>, 0, 16>,
+            utf8_text: Confined<String, 0, 16>,
+            nested_sets: Confined<Vec<Confined<BTreeSet<u16>, 0, 4>>, 0, 4>,
+            named_map: Confined<BTreeMap<KeyId, ValData>, 0, 4>,
+        }
+
+        let lib = LibBuilder::with("TestVesperTrans", [std_stl().to_dependency_types()])
+            .transpile::<RichLayout>()
+            .compile()
+            .unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let rendered = sys
+            .type_tree("TestVesperTrans.RichLayout")
+            .unwrap()
+            .to_string();
+        assert!(rendered.contains("char ch: HexLower"), "{rendered}");
+        assert!(
+            rendered.contains("field wrapped: U16, alias WrappedU16"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("ascii homogAscii: len 0..=FF.h, charset HexLower"),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("ascii heterogAscii: first AlphaUpper, rest AlphaNum"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("bytes rawBytes:"), "{rendered}");
+        assert!(rendered.contains("str utf8Text:"), "{rendered}");
+        assert!(rendered.contains("set element:"), "{rendered}");
+        assert!(rendered.contains("tuple key: KeyId"), "{rendered}");
+        assert!(rendered.contains("tuple value: ValData"), "{rendered}");
+    }
+}

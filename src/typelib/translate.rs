@@ -177,3 +177,83 @@ impl Translate<TranspileRef> for InlineRef2 {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use amplify::confined::{NonEmptyOrdMap, SmallOrdMap, TinyOrdMap, TinyOrdSet};
+
+    use super::*;
+    use crate::Dependency;
+
+    #[test]
+    fn to_symbolic_error_paths() {
+        let missing_sem = SemId::from_byte_array([0x55; 32]);
+        let bad_local = crate::TypeLib {
+            name: libname!("BadLocal"),
+            dependencies: TinyOrdSet::new(),
+            extern_types: TinyOrdMap::new(),
+            types: NonEmptyOrdMap::with_key_value(
+                tn!("Broken"),
+                Ty::tuple(fields!(LibRef::Named(missing_sem))),
+            ),
+        };
+        assert_eq!(
+            bad_local.to_symbolic().unwrap_err(),
+            SymbolError::UnknownType(missing_sem)
+        );
+
+        // ExternRef pointing to a TypeLibId absent from `dependencies`
+        let unknown_lib_id = TypeLibId::from_byte_array([0x77; 32]);
+        let ext = ExternRef::with(unknown_lib_id, missing_sem);
+        let bad_ext_lib = crate::TypeLib {
+            name: libname!("BadExt"),
+            dependencies: TinyOrdSet::new(),
+            extern_types: TinyOrdMap::new(),
+            types: NonEmptyOrdMap::with_key_value(
+                tn!("Broken"),
+                Ty::tuple(fields!(LibRef::Extern(ext.clone()))),
+            ),
+        };
+        assert_eq!(
+            bad_ext_lib.to_symbolic().unwrap_err(),
+            SymbolError::UnknownLib(unknown_lib_id)
+        );
+
+        // Dependency present in `dependencies`, but absent from `extern_types`
+        let mut deps = TinyOrdSet::new();
+        deps.push(Dependency::with(unknown_lib_id, libname!("DepLib")))
+            .unwrap();
+        let bad_ext_missing_table = crate::TypeLib {
+            name: libname!("BadExt2"),
+            dependencies: deps.clone(),
+            extern_types: TinyOrdMap::new(),
+            types: NonEmptyOrdMap::with_key_value(
+                tn!("Broken"),
+                Ty::tuple(fields!(LibRef::Extern(ext.clone()))),
+            ),
+        };
+        assert_eq!(
+            bad_ext_missing_table.to_symbolic().unwrap_err(),
+            SymbolError::UnknownLib(unknown_lib_id)
+        );
+
+        // `extern_types` has `DepLib`, but misses `missing_sem`
+        let mut ext_types = TinyOrdMap::new();
+        ext_types
+            .insert(libname!("DepLib"), SmallOrdMap::new())
+            .unwrap();
+        let bad_ext_missing_type = crate::TypeLib {
+            name: libname!("BadExt3"),
+            dependencies: deps,
+            extern_types: ext_types,
+            types: NonEmptyOrdMap::with_key_value(
+                tn!("Broken"),
+                Ty::tuple(fields!(LibRef::Extern(ext))),
+            ),
+        };
+        assert_eq!(
+            bad_ext_missing_type.to_symbolic().unwrap_err(),
+            SymbolError::UnknownType(missing_sem)
+        );
+    }
+}

@@ -260,6 +260,13 @@ pub fn derive_strict_type(input: TokenStream) -> TokenStream {
 ///     TooLarge = 256,
 /// }
 /// ```
+///
+/// ```compile_fail
+/// use strict_types::StrictEncode;
+///
+/// #[derive(StrictEncode)]
+/// struct UnitEncode;
+/// ```
 #[proc_macro_derive(StrictEncode, attributes(strict_type, strict_encoding))]
 pub fn derive_strict_encode(input: TokenStream) -> TokenStream {
     let derive_input = parse_macro_input!(input as DeriveInput);
@@ -309,6 +316,13 @@ pub fn derive_strict_encode(input: TokenStream) -> TokenStream {
 ///     One = 1,
 ///     TwoFiftySeven = 257,
 /// }
+/// ```
+///
+/// ```compile_fail
+/// use strict_types::StrictDecode;
+///
+/// #[derive(StrictDecode)]
+/// struct UnitDecode;
 /// ```
 #[proc_macro_derive(StrictDecode, attributes(strict_type, strict_encoding))]
 pub fn derive_strict_decode(input: TokenStream) -> TokenStream {
@@ -759,5 +773,27 @@ mod tests {
             deser_ts.contains("A : strict_types :: StrictEncode + strict_types :: StrictDecode")
         );
         assert!(deser_ts.contains("B : :: core :: default :: Default"));
+
+        let raw_union: DeriveInput = parse_quote! {
+            #[strict_type(max_len = 8)]
+            union RawUnion {
+                a: u8,
+            }
+        };
+        let union_eng = StrictDerive::from_encoding(raw_union).unwrap();
+        assert!(
+            union_eng
+                .derive_serialize()
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+        assert!(
+            union_eng
+                .derive_deserialize()
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
     }
 }

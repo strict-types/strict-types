@@ -563,6 +563,38 @@ mod test {
     fn std_lib_id() {
         let lib = std_stl();
         assert_eq!(lib.id().to_string(), LIB_ID_STD);
+
+        // Exercise Bool <-> bool conversions and StrictType on bool and sub-byte u1..=u7
+        assert_eq!(Bool::from(true), Bool::True);
+        assert_eq!(Bool::from(false), Bool::False);
+        assert_eq!(Bool::from(&true), Bool::True);
+        assert_eq!(Bool::from(&false), Bool::False);
+        assert!(bool::from(Bool::True));
+        assert!(!bool::from(Bool::False));
+        assert!(bool::from(&Bool::True));
+        assert!(!bool::from(&Bool::False));
+        assert_eq!(<bool as StrictType>::strict_name(), Some(tn!("Bool")));
+        assert_eq!(<u1 as StrictType>::strict_name(), Some(tn!("U1")));
+        assert_eq!(<u7 as StrictType>::strict_name(), Some(tn!("U7")));
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestSubByte", crate)]
+        struct SubBytePrimitives {
+            flag: bool,
+            b1: u1,
+            b2: u2,
+            b3: u3,
+            b4: u4,
+            b5: u5,
+            b6: u6,
+            b7: u7,
+        }
+
+        let sub = LibBuilder::with("TestSubByte", [lib.to_dependency_types()])
+            .transpile::<SubBytePrimitives>()
+            .compile()
+            .unwrap();
+        assert!(sub.types.contains_key(&tn!("SubBytePrimitives")));
     }
 
     #[test]

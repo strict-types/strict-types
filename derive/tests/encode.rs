@@ -249,3 +249,196 @@ fn no_implicit_prelude_default_strict_types_roundtrip() -> common::Result {
     );
     Ok(())
 }
+
+#[test]
+fn merged_strict_encoding_attrs_order_custom_const_generic_and_assoc_bounds() -> common::Result {
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+    use std::marker::PhantomData;
+
+    const MAX_CAP: usize = 64;
+
+    trait HasPayload {
+        type Assoc;
+    }
+
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    struct U16Spec;
+    impl HasPayload for U16Spec {
+        type Assoc = u16;
+    }
+
+    // `#[strict_type]` + `#[strict_encoding]` merging with `crate`, `max_len` ident, `tags =
+    // order`, unit, multi-field tuple (with skip), and named variants (both with and without skip).
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, crate = strict_types, tags = order)]
+    #[strict_encoding(crate = strict_types::strict_encoding, max_len = MAX_CAP, rename = "MergedOrder")]
+    enum OrderedMsg<A> {
+        #[strict_type(dumb)]
+        Idle,
+        Tuple(A, #[strict_encoding(skip)] u32, u8),
+        Exact {
+            left: A,
+            right: u8,
+        },
+        Partial {
+            head: u8,
+            #[strict_type(skip)]
+            cache: String,
+        },
+    }
+
+    for (val, expected_bytes, expected_decoded) in [
+        (OrderedMsg::<u16>::Idle, vec![0u8], OrderedMsg::Idle),
+        (
+            OrderedMsg::Tuple(0x0102, 999, 0x07),
+            vec![1, 0x02, 0x01, 0x07],
+            OrderedMsg::Tuple(0x0102, 0, 0x07),
+        ),
+        (
+            OrderedMsg::Exact {
+                left: 0x0304,
+                right: 0x09,
+            },
+            vec![2, 0x04, 0x03, 0x09],
+            OrderedMsg::Exact {
+                left: 0x0304,
+                right: 0x09,
+            },
+        ),
+        (
+            OrderedMsg::Partial {
+                head: 0x55,
+                cache: "temp".to_owned(),
+            },
+            vec![3, 0x55],
+            OrderedMsg::Partial {
+                head: 0x55,
+                cache: String::new(),
+            },
+        ),
+    ] {
+        let raw = val.to_strict_serialized().unwrap();
+        assert_eq!(raw.as_slice(), expected_bytes.as_slice());
+        assert_eq!(
+            OrderedMsg::<u16>::from_strict_serialized(raw).unwrap(),
+            expected_decoded
+        );
+    }
+    assert_eq!(
+        OrderedMsg::<u16>::from_strict_serialized_slice(&[0xFE]),
+        Err(DeserializeError::Decode(DecodeError::UnionTagNotKnown(
+            "MergedOrder",
+            0xFE,
+        )))
+    );
+
+    // Custom tags split across `#[strict_type(tag = ...)]` and `#[strict_encoding(tag = ...)]`,
+    // plus `max_len` block expression `{ 16 + 16 }`.
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    #[derive(StrictEncode, StrictDecode, StrictSerialize, StrictDeserialize)]
+    #[strict_encoding(tags = custom, max_len = { 16 + 16 })]
+    enum MixedCustomTags {
+        #[strict_type(tag = 0x11)]
+        Alpha(u8),
+        #[strict_encoding(tag = 0x22)]
+        Beta { x: u16, y: u8 },
+    }
+
+    test_encoding_roundtrip::<_, 16>(&MixedCustomTags::Alpha(0xAB), [0x11, 0xAB])?;
+    let beta = MixedCustomTags::Beta { x: 0x0102, y: 0x03 };
+    let beta_raw = beta.to_strict_serialized().unwrap();
+    assert_eq!(beta_raw.as_slice(), &[0x22, 0x02, 0x01, 0x03]);
+    assert_eq!(
+        MixedCustomTags::from_strict_serialized(beta_raw).unwrap(),
+        beta
+    );
+
+    // Primitive `tags = repr` enum with const generic parameter and `usize`-suffixed `max_len`.
+    #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, tags = repr, into_u8, try_from_u8, max_len = 4usize)]
+    #[repr(u8)]
+    enum ConstGenericMode<const N: usize> {
+        #[strict_type(dumb)]
+        Low = 1,
+        High = 2,
+    }
+
+    let cg = ConstGenericMode::<8>::High;
+    let cg_raw = cg.to_strict_serialized().unwrap();
+    assert_eq!(cg_raw.as_slice(), &[2]);
+    assert_eq!(
+        ConstGenericMode::<8>::from_strict_serialized(cg_raw).unwrap(),
+        cg
+    );
+
+    // Complex generic struct exercising associated type bounds, tuples, arrays, parenthesized
+    // types, lifetimes, const generics, and skipped std collection containers.
+    #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+    struct RawTok;
+
+    #[allow(unused_parens)]
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    #[derive(
+        StrictDumb,
+        StrictType,
+        StrictEncode,
+        StrictDecode,
+        StrictSerialize,
+        StrictDeserialize
+    )]
+    #[strict_type(lib = TEST_LIB, max_len = 32 + 32)]
+    struct ComplexFrame<'a, P: HasPayload, A: StrictType + Default, Raw, const N: usize> {
+        assoc: P::Assoc,
+        pair: (A, u8),
+        arr: [A; 2],
+        paren: (A),
+        phantom: PhantomData<Raw>,
+        #[strict_type(skip)]
+        scratch: Option<[u8; N]>,
+        #[strict_type(skip)]
+        borrow: Option<&'a [u8]>,
+        #[strict_type(skip)]
+        q: VecDeque<Raw>,
+        #[strict_type(skip)]
+        s: BTreeSet<Raw>,
+        #[strict_type(skip)]
+        m: BTreeMap<Raw, Raw>,
+    }
+
+    let frame = ComplexFrame::<'static, U16Spec, u8, RawTok, 4> {
+        assoc: 0x0506,
+        pair: (0x11, 0x22),
+        arr: [0x33, 0x44],
+        paren: 0x55,
+        phantom: PhantomData,
+        scratch: None,
+        borrow: None,
+        q: VecDeque::new(),
+        s: BTreeSet::new(),
+        m: BTreeMap::new(),
+    };
+    let raw = frame.to_strict_serialized().unwrap();
+    assert_eq!(raw.as_slice(), &[0x06, 0x05, 0x11, 0x22, 0x33, 0x44, 0x55]);
+    assert_eq!(
+        ComplexFrame::<'static, U16Spec, u8, RawTok, 4>::from_strict_serialized(raw).unwrap(),
+        frame
+    );
+
+    Ok(())
+}

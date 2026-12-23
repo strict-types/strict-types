@@ -341,7 +341,7 @@ mod test {
 
     use strict_encoding_test::test_object_encoding_roundtrip;
 
-    use crate::{FieldName, Ident, LibName, TypeName, VariantName};
+    use crate::{FieldName, Ident, LibName, StrictMaxLen as _, TypeName, VariantName};
 
     const CONST_IDENT: Ident = ident!("valid_Ident_1");
     const CONST_TYPE: TypeName = tn!("ValidType");
@@ -381,7 +381,34 @@ mod test {
         let sem_id = crate::SemId::unit();
         let sem_str = String::from(sem_id);
         assert_eq!(crate::SemId::try_from(sem_str.as_str()).unwrap(), sem_id);
+
+        // AsRef, Borrow, Deref, From<&'static str>, to_ident, and Ident::from(subtype)
+        let id_local = CONST_IDENT;
+        let s_ref: &str = id_local.as_ref();
+        assert_eq!(s_ref, "valid_Ident_1");
+        let b_ref: &[u8] = id_local.as_ref();
+        assert_eq!(b_ref, b"valid_Ident_1");
+        let borrowed: &str = core::borrow::Borrow::borrow(&id_local);
+        assert_eq!(borrowed, &*id_local);
+        assert_eq!(Ident::from("valid_Ident_1"), CONST_IDENT);
+        assert_eq!(CONST_TYPE.to_ident(), Ident::from(CONST_TYPE));
+        assert_eq!(alloc::format!("{CONST_TYPE:?}"), "TypeName(\"ValidType\")");
+
+        // Error branches: empty, oversize (> 100), invalid charset, and 0-length wire decode
+        assert!(Ident::from_str("").is_err());
+        let too_long = "a".repeat(crate::IDENT_MAX_LEN + 1);
+        assert!(Ident::from_str(&too_long).is_err());
+        assert!(Ident::try_from(too_long).is_err());
+        assert!(TypeName::from_str("lowercase").is_err());
+        assert!(
+            crate::MaxLen::<16>::from_serialized_slice::<Ident>(&[0u8]).is_err(),
+            "zero-length identifier must fail StrictDecode"
+        );
     }
+
+    #[test]
+    #[should_panic(expected = "invalid identifier length")]
+    fn ident_from_static_empty_panics() { let _ = Ident::from_static(""); }
 
     #[cfg(feature = "serde")]
     #[test]

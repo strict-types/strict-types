@@ -282,6 +282,8 @@ impl Iterator for TypeTreeIter<'_> {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::String;
+
     use super::*;
     use crate::SystemBuilder;
     use crate::stl::{std_stl, strict_types_stl};
@@ -333,5 +335,61 @@ mod test {
         assert_eq!(pair.case_at(0), Some(ItemCase::UnnamedField(0)));
         assert_eq!(pair.case_at(1), Some(ItemCase::UnnamedField(1)));
         assert_eq!(pair.case_at(2), None);
+
+        // Exercise NestedCase::AsciiStr, ByteStr, UniStr, RStr directly on TypeTreeIter
+        #[derive(StrictDumb, StrictType)]
+        #[strict_type(
+            lib = "TestIterStrings",
+            dumb = Self {
+                ascii: crate::stl::TinyAscii::new(),
+                rstr: crate::stl::ConfinedAscii::try_from_str("Ab").unwrap(),
+                bytes: Confined::default(),
+                uni: Confined::default(),
+            },
+            crate
+        )]
+        struct StringKinds {
+            ascii: crate::stl::TinyAscii<crate::stl::HexLower>,
+            rstr: crate::stl::ConfinedAscii<1, 8, crate::stl::AlphaUpper, crate::stl::AlphaNum>,
+            bytes: Confined<Vec<u8>, 0, 8>,
+            uni: Confined<String, 0, 8>,
+        }
+
+        let str_lib = crate::LibBuilder::with("TestIterStrings", [std_stl().to_dependency_types()])
+            .transpile::<StringKinds>()
+            .compile()
+            .unwrap();
+        let str_sys = SystemBuilder::new()
+            .import(str_lib)
+            .unwrap()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let str_items: Vec<_> = str_sys
+            .type_tree("TestIterStrings.StringKinds")
+            .unwrap()
+            .iter()
+            .collect();
+        assert!(str_items.iter().any(|i| {
+            i.nested
+                .iter()
+                .any(|c| matches!(c, NestedCase::AsciiStr(_)))
+        }));
+        assert!(
+            str_items
+                .iter()
+                .any(|i| i.nested.iter().any(|c| matches!(c, NestedCase::RStr(..))))
+        );
+        assert!(
+            str_items
+                .iter()
+                .any(|i| i.nested.contains(&NestedCase::ByteStr))
+        );
+        assert!(
+            str_items
+                .iter()
+                .any(|i| i.nested.contains(&NestedCase::UniStr))
+        );
     }
 }

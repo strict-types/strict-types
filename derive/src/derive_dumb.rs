@@ -136,3 +136,168 @@ impl StrictDerive {
         Ok(self.impl_trait(quote!(StrictDumb), mode, body))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use syn::{DeriveInput, parse_quote};
+
+    use super::*;
+
+    #[test]
+    fn unit_named_tuple_container_and_enum_dumb_expansions() {
+        let unit: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct UnitStruct;
+        };
+        let ts = StrictDerive::try_from(unit)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("fn strict_dumb () -> Self { Self }"));
+
+        let named: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct NamedStruct {
+                normal: u8,
+                #[strict_type(dumb = 42)]
+                custom: u16,
+                #[strict_type(skip)]
+                skipped: u32,
+            }
+        };
+        let ts = StrictDerive::try_from(named)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("normal : strict_types :: StrictDumb :: strict_dumb ()"));
+        assert!(ts.contains("custom : 42"));
+        assert!(ts.contains("skipped : :: core :: default :: Default :: default ()"));
+
+        let tuple: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct TupleStruct(u8, #[strict_type(dumb = 7)] u16, #[strict_type(skip)] u32);
+        };
+        let ts = StrictDerive::try_from(tuple)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains(
+            "Self (strict_types :: StrictDumb :: strict_dumb () , 7 , :: core :: default :: \
+             Default :: default ())"
+        ));
+
+        let cont_override: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", dumb = Self(99))]
+            struct Override<T>(T);
+        };
+        let ts = StrictDerive::try_from(cont_override)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("Self (99)"));
+        assert!(!ts.contains("T :"));
+
+        let enum_unit: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum EnumUnit {
+                #[strict_type(dumb)]
+                UnitVar,
+                Other(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(enum_unit)
+                .unwrap()
+                .derive_dumb()
+                .unwrap()
+                .to_string()
+                .contains("Self :: UnitVar")
+        );
+
+        let enum_named: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum EnumNamed {
+                #[strict_type(dumb)]
+                NamedVar {
+                    a: u8,
+                    #[strict_type(dumb = 5)]
+                    b: u16,
+                    #[strict_type(skip)]
+                    c: u32,
+                },
+            }
+        };
+        let ts = StrictDerive::try_from(enum_named)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("Self :: NamedVar"));
+        assert!(ts.contains("b : 5"));
+
+        let enum_unnamed: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum EnumUnnamed {
+                #[strict_type(dumb)]
+                TupleVar(u8, #[strict_type(dumb = 9)] u16, #[strict_type(skip)] u32),
+            }
+        };
+        let ts = StrictDerive::try_from(enum_unnamed)
+            .unwrap()
+            .derive_dumb()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("Self :: TupleVar"));
+    }
+
+    #[test]
+    fn reject_missing_dumb_variant_union_and_uninhabited() {
+        let missing_dumb: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum MissingDumb {
+                A(u8),
+                B(u16),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(missing_dumb)
+                .unwrap()
+                .derive_dumb()
+                .unwrap_err()
+                .to_string()
+                .contains("enum must mark one of its variants")
+        );
+
+        let raw_union: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            union RawUnion {
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(raw_union)
+                .unwrap()
+                .derive_dumb()
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+
+        let uninhabited: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            enum EmptyEnum {}
+        };
+        assert!(
+            StrictDerive::try_from(uninhabited)
+                .unwrap()
+                .derive_dumb()
+                .unwrap_err()
+                .to_string()
+                .contains("uninhabited enums")
+        );
+    }
+}

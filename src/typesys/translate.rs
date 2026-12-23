@@ -349,5 +349,48 @@ mod test {
                 known: holder_id,
             }])
         );
+
+        // TypeSymbol::named, SemCommit, Display, and InlineRef2::Extern translation
+        use alloc::string::ToString as _;
+        let ts_named = TypeSymbol::named(SemId::UNIT, libname!("Std"), tn!("Unit"));
+        let ts_unnamed = TypeSymbol::unnamed(SemId::UNIT);
+        assert_eq!(ts_named.to_string(), "Std.Unit");
+        assert_eq!(ts_unnamed.to_string(), SemId::UNIT.to_string());
+        let mut h1 = sha2::Sha256::new();
+        ts_named.sem_commit(&mut h1);
+        let mut h2 = sha2::Sha256::new();
+        SemId::UNIT.sem_commit(&mut h2);
+        use sha2::Digest as _;
+        assert_eq!(h1.finalize(), h2.finalize());
+
+        // 3-level inline ExternRef imported into SystemBuilder
+        let std = crate::stl::std_stl();
+        let bool_id = std
+            .types
+            .get(&tn!("Bool"))
+            .unwrap()
+            .sem_id_named(&tn!("Bool"));
+        let ext = ExternRef::with(std.id(), bool_id);
+        let deep_ty = Ty::<LibRef>::tuple(fields!(LibRef::Inline(Ty::tuple(fields!(
+            InlineRef::Inline(Ty::tuple(fields!(InlineRef1::Inline(Ty::tuple(fields!(
+                InlineRef2::Extern(ext)
+            ))))))
+        )))));
+        let mut deps = TinyOrdSet::new();
+        deps.push(Dependency::from(&std)).unwrap();
+        let deep_lib = TypeLib {
+            name: libname!("DeepSysLib"),
+            dependencies: deps,
+            extern_types: default!(),
+            types: NonEmptyOrdMap::with_key_value(tn!("DeepHolder"), deep_ty),
+        };
+        let linked = SystemBuilder::new()
+            .import(deep_lib)
+            .unwrap()
+            .import(std)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        assert!(linked.validate().is_ok());
     }
 }

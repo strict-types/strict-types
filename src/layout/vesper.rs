@@ -364,6 +364,42 @@ mod tests {
             LenRange::from(Sizing::new(0, u64::MAX)).to_string(),
             "0..<2^64"
         );
+        assert_eq!(
+            LenRange::from(Sizing::new(0, u24::MAX.to_u32() as u64)).to_string(),
+            "0..<2^24"
+        );
+        assert_eq!(
+            LenRange::from(Sizing::new(0, u40::MAX.to_u64())).to_string(),
+            "0..<2^40"
+        );
+        assert_eq!(
+            LenRange::from(Sizing::new(0, u48::MAX.to_u64())).to_string(),
+            "0..<2^48"
+        );
+        assert_eq!(
+            LenRange::from(Sizing::new(0, u56::MAX.to_u64())).to_string(),
+            "0..<2^56"
+        );
+
+        // Pred::from(Cls::ALL) and Attribute::is_named / Wrapped(None) / AsciiEnum
+        for cls in Cls::ALL {
+            let _ = Pred::from(cls);
+        }
+        assert!(Attr::Tag(1).is_named());
+        assert!(!Attr::Option.is_named());
+        assert_eq!(Attr::Wrapped(None).name(), None);
+        assert_eq!(
+            Attr::Wrapped(None).value(),
+            AttrVal::Ident(ident!("wrapped"))
+        );
+        assert_eq!(
+            Attr::AsciiEnum(ident!("Hex")).name(),
+            Some(ident!("charset"))
+        );
+        assert_eq!(
+            Attr::AsciiEnum(ident!("Hex")).value(),
+            AttrVal::Ident(ident!("Hex"))
+        );
     }
 
     #[test]
@@ -377,6 +413,7 @@ mod tests {
             type Error = crate::VariantError<u8>;
             fn try_from(v: u8) -> Result<Self, Self::Error> { Ok(FullByte(v)) }
         }
+        assert_eq!(u8::from(FullByte::try_from(7u8).unwrap()), 7);
         impl StrictType for FullByte {
             const STRICT_LIB_NAME: &'static str = "TestLib";
             fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, crate::IoError> {

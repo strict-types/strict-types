@@ -139,3 +139,61 @@ where Ref: Translate<ToRef>
         Ok(UnnamedFields::try_from(fields).expect("re-packing existing fields structure"))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use core::convert::Infallible;
+
+    use super::*;
+    use crate::{Sizing, StrictDecode, StrictEncode, StrictType};
+
+    #[derive(
+        Copy,
+        Clone,
+        Eq,
+        PartialEq,
+        Debug,
+        Default,
+        StrictType,
+        StrictEncode,
+        StrictDecode
+    )]
+    #[strict_type(lib = "TestTranslate", crate)]
+    struct DummyRef(u8);
+    impl TypeRef for DummyRef {}
+
+    struct IdentityCtx;
+
+    impl Translate<DummyRef> for DummyRef {
+        type Context = IdentityCtx;
+        type Builder = usize;
+        type Error = Infallible;
+
+        fn translate(
+            self,
+            builder: &mut usize,
+            _ctx: &IdentityCtx,
+        ) -> Result<DummyRef, Infallible> {
+            *builder += 1;
+            Ok(self)
+        }
+    }
+
+    #[test]
+    fn translate_all_ty_variants_including_unicode() {
+        let mut count = 0usize;
+        let ctx = IdentityCtx;
+
+        assert_eq!(
+            Ty::<DummyRef>::UNICODE.translate(&mut count, &ctx).unwrap(),
+            Ty::UnicodeChar
+        );
+        assert_eq!(
+            Ty::<DummyRef>::U8.translate(&mut count, &ctx).unwrap(),
+            Ty::U8
+        );
+        let map = Ty::<DummyRef>::Map(DummyRef(1), DummyRef(2), Sizing::U8);
+        assert_eq!(map.clone().translate(&mut count, &ctx).unwrap(), map);
+        assert_eq!(count, 2);
+    }
+}

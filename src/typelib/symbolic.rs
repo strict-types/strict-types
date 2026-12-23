@@ -773,4 +773,96 @@ mod test {
             Err(TranspileError::UnknownType { ref unknown, .. }) if unknown == &tn!("Ghost")
         ));
     }
+
+    #[test]
+    fn transpile_ref_traits_errors_and_symbolic_lib_helpers() {
+        use alloc::string::ToString as _;
+
+        use crate::StrictMaxLen as _;
+
+        let dumb_sym = SymbolicLib::strict_dumb();
+        assert_eq!(dumb_sym.name().as_str(), "_");
+        let dumb_box: Box<Ty<TranspileRef>> = StrictDumb::strict_dumb();
+        assert_eq!(*dumb_box, Ty::UNIT);
+        assert_eq!(
+            TranspileRef::unit(),
+            TranspileRef::Embedded(Box::new(Ty::UNIT))
+        );
+        assert!(<TranspileRef as PrimitiveRef>::byte().is_byte());
+        assert!(<TranspileRef as PrimitiveRef>::unicode_char().is_unicode_char());
+
+        let named = TranspileRef::Named(tn!("Local"));
+        assert!(!named.is_compound());
+        assert!(!named.is_byte());
+        assert!(!named.is_unicode_char());
+        assert_eq!(named.as_ty(), None);
+
+        let comp = TranspileRef::Embedded(Box::new(Ty::tuple(fields!(
+            TranspileRef::unit(),
+            TranspileRef::unit()
+        ))));
+        assert!(comp.is_compound());
+
+        let sym_ref = SymbolRef::with(
+            libname!("Std"),
+            tn!("Bool"),
+            TypeLibId::from_byte_array([1u8; 32]),
+            SemId::UNIT,
+        );
+        assert_eq!(sym_ref.to_string(), "Std.Bool");
+        assert!(alloc::format!("{sym_ref:#}").starts_with("Std.Bool#"));
+        assert_eq!(
+            TranspileRef::Extern(sym_ref.clone()).to_string(),
+            "Std.Bool"
+        );
+
+        // Unknown union tag in TranspileRef::strict_decode
+        assert!(matches!(
+            crate::MaxLen::<16>::from_serialized_slice::<TranspileRef>(&[9u8]),
+            Err(crate::DeserializeError::Decode(
+                DecodeError::UnionTagNotKnown("TranspileRef", 9)
+            ))
+        ));
+
+        // Oversize guard in WriteRawAdapter / ReadRawAdapter when MAX_LEN is tiny
+        let big_embedded = TranspileRef::Embedded(Box::new(Ty::tuple(fields!(
+            TranspileRef::Named(tn!("VeryLongTypeNameOne")),
+            TranspileRef::Named(tn!("VeryLongTypeNameTwo"))
+        ))));
+        assert!(crate::MaxLen::<4>::to_serialized(&big_embedded).is_err());
+        let valid_bytes = crate::MaxLen::<256>::to_serialized(&big_embedded).unwrap();
+        assert!(crate::MaxLen::<4>::from_serialized_slice::<TranspileRef>(&valid_bytes).is_err());
+
+        // DependencyMissesType when external library set omits the referenced SemId
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "UsesStd2", crate)]
+        struct UsesBool(crate::stl::Bool);
+
+        let err = LibBuilder::with("UsesStd2", [(
+            Dependency::from(&std_stl()),
+            BTreeSet::new(),
+        )])
+        .transpile::<UsesBool>()
+        .compile_symbols()
+        .unwrap_err();
+        assert!(matches!(err, TranspileError::DependencyMissesType(..)));
+
+        // SymbolicLib::compile rejects extern_types referencing an undeclared library
+        let mut ext_map = BTreeMap::new();
+        let mut inner_ext = SmallOrdMap::new();
+        inner_ext.insert(SemId::UNIT, tn!("Ghost")).unwrap();
+        ext_map.insert(libname!("MissingDep"), inner_ext);
+        let mut types = BTreeMap::new();
+        types.insert(tn!("Only"), Ty::UNIT);
+        let bad_sym = SymbolicLib::with(
+            libname!("Owner"),
+            default!(),
+            TinyOrdMap::try_from(ext_map).unwrap(),
+            NonEmptyOrdMap::try_from(types).unwrap(),
+        );
+        assert!(matches!(
+            bad_sym.compile(),
+            Err(CompileError::UnknownLib(lib)) if lib == libname!("MissingDep")
+        ));
+    }
 }

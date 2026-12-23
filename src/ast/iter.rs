@@ -121,3 +121,44 @@ impl<'ty, Ref: TypeRef + 'ty> Iterator for Iter<'ty, Ref> {
         r.map(|r| (r, item))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use alloc::string::ToString as _;
+    use alloc::vec::Vec;
+
+    use super::*;
+    use crate::{SemId, Sizing, TranspileRef};
+
+    #[test]
+    fn into_iter_ref_iter_and_check_error_display() {
+        let map_ty = Ty::<SemId>::Map(SemId::U8, SemId::BYTE, Sizing::U8);
+        let borrowed: Vec<_> = map_ty.iter().collect();
+        assert_eq!(borrowed, alloc::vec![
+            (&SemId::U8, Some(ItemCase::MapKey)),
+            (&SemId::BYTE, Some(ItemCase::MapValue)),
+        ]);
+
+        let owned: Vec<SemId> = map_ty.into_iter().collect();
+        assert_eq!(owned, alloc::vec![SemId::U8, SemId::BYTE]);
+
+        let embedded: TranspileRef = Ty::<TranspileRef>::Array(Ty::U8.into(), 4).into();
+        assert_eq!(embedded.type_refs().count(), 1);
+        let named = TranspileRef::Named(tn!("SomeType"));
+        assert_eq!(named.type_refs().count(), 0);
+
+        let e1 = CheckError::NoSubtypes(Cls::Primitive, Path::new());
+        let e2 = CheckError::TypeMismatch {
+            expected: Cls::Struct,
+            found: Cls::Tuple,
+            path: Path::new(),
+        };
+        let e3 = CheckError::UncheckedFields {
+            checked: 1,
+            total: 3,
+        };
+        assert!(e1.to_string().contains("doesn't have subtypes"));
+        assert!(e2.to_string().contains("expected"));
+        assert!(e3.to_string().contains("1 fields were checked out of 3"));
+    }
+}

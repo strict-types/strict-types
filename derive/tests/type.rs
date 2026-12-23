@@ -585,3 +585,141 @@ fn nonzero_dumb_non_default_tuples_and_deterministic_strict_names() {
     assert_eq!(fc.to_string(), "[Byte ^ 16]");
     let _ = sym.compile().unwrap();
 }
+
+#[test]
+fn trait_methods_into_try_from_u8_digit_variants_and_mixed_generics() -> common::Result {
+    use std::marker::PhantomData;
+
+    use strict_types::{StrictEnum, StrictProduct, StrictUnion, VariantError};
+
+    fn assert_enum<T: StrictEnum>()
+    where u8: From<T> {
+    }
+    fn assert_union<T: StrictUnion>() {}
+    fn assert_product<T: StrictProduct>() {}
+
+    #[derive(Copy, Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, tags = repr, into_u8, try_from_u8)]
+    #[repr(u8)]
+    enum Status {
+        #[strict_type(dumb)]
+        Pending = 10,
+        _1stRetry = 20,
+        #[strict_type(rename = "doneOk")]
+        Done = 30,
+    }
+    assert_enum::<Status>();
+    assert_eq!(u8::from(Status::Pending), 10);
+    assert_eq!(u8::from(Status::_1stRetry), 20);
+    assert_eq!(u8::from(Status::Done), 30);
+    assert_eq!(Status::try_from(10u8), Ok(Status::Pending));
+    assert_eq!(Status::try_from(20u8), Ok(Status::_1stRetry));
+    assert_eq!(Status::try_from(30u8), Ok(Status::Done));
+    assert_eq!(
+        Status::try_from(99u8),
+        Err(VariantError::with::<Status>(99))
+    );
+    assert_eq!(Status::Pending.variant_name(), "pending");
+    assert_eq!(Status::_1stRetry.variant_name(), "_1stRetry");
+    assert_eq!(Status::Done.variant_name(), "doneOk");
+    assert_eq!(Status::ALL_VARIANTS, &[
+        (10, "pending"),
+        (20, "_1stRetry"),
+        (30, "doneOk"),
+    ]);
+
+    // Primitive enum without into_u8 / try_from_u8 and with const generic parameter
+    #[derive(Copy, Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, tags = repr)]
+    #[repr(u8)]
+    enum ConstTier<const N: usize> {
+        #[strict_type(dumb)]
+        Basic = 0,
+        Pro = 1,
+    }
+    impl<const N: usize> From<ConstTier<N>> for u8 {
+        fn from(val: ConstTier<N>) -> Self { val as u8 }
+    }
+    impl<const N: usize> TryFrom<u8> for ConstTier<N> {
+        type Error = VariantError<u8>;
+
+        fn try_from(val: u8) -> Result<Self, Self::Error> {
+            match val {
+                0 => Ok(Self::Basic),
+                1 => Ok(Self::Pro),
+                wrong => Err(VariantError::with::<Self>(wrong)),
+            }
+        }
+    }
+    assert_enum::<ConstTier<4>>();
+    assert_eq!(ConstTier::<4>::strict_name(), Some(tn!("ConstTier4")));
+    assert_eq!(ConstTier::<4>::Pro.variant_name(), "pro");
+    assert_eq!(u8::from(ConstTier::<4>::Basic), 0);
+    assert_eq!(ConstTier::<4>::try_from(0u8), Ok(ConstTier::Basic));
+    assert_eq!(ConstTier::<4>::try_from(1u8), Ok(ConstTier::Pro));
+    assert_eq!(
+        ConstTier::<4>::try_from(9u8),
+        Err(VariantError::with::<ConstTier<4>>(9))
+    );
+
+    // Associated union exercising StrictUnion + StrictSum::variant_name across all variant forms
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, tags = custom)]
+    enum Event {
+        #[strict_type(tag = 1, dumb)]
+        Boot,
+        #[strict_type(tag = 2)]
+        Pair(u8, u16),
+        #[strict_type(tag = 3, rename = "namedEvt")]
+        Named { code: u8, flag: bool },
+    }
+    assert_union::<Event>();
+    assert_eq!(Event::Boot.variant_name(), "boot");
+    assert_eq!(Event::Pair(1, 2).variant_name(), "pair");
+    assert_eq!(
+        Event::Named {
+            code: 7,
+            flag: true
+        }
+        .variant_name(),
+        "namedEvt"
+    );
+
+    // Mixed lifetime + strict generic + raw PhantomData generic + const generic
+    struct UnstrictTag;
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB)]
+    struct MixedGen<'a, T, Raw, const N: usize>
+    where [u8; N]: StrictType + StrictDumb
+    {
+        payload: T,
+        arr: [u8; N],
+        marker: PhantomData<Raw>,
+        #[strict_type(skip)]
+        view: Option<&'a [u8]>,
+    }
+    assert_product::<MixedGen<'static, Status, UnstrictTag, 4>>();
+    assert_eq!(
+        MixedGen::<'static, Status, UnstrictTag, 4>::strict_name(),
+        Some(tn!("MixedGenStatusUnstrictTag4"))
+    );
+    assert_eq!(MixedGen::<'static, Status, UnstrictTag, 4>::ALL_FIELDS, &[
+        "payload", "arr", "marker"
+    ]);
+
+    let lib = LibBuilder::with(TEST_LIB, [
+        strict_types::stl::std_stl().to_dependency_types()
+    ])
+    .transpile::<ConstTier<4>>()
+    .transpile::<Event>()
+    .transpile::<MixedGen<'static, Status, UnstrictTag, 4>>()
+    .compile()
+    .unwrap();
+    assert!(lib.types.contains_key(&tn!("Status")));
+    assert!(lib.types.contains_key(&tn!("ConstTier4")));
+    assert!(lib.types.contains_key(&tn!("Event")));
+    assert!(lib.types.contains_key(&tn!("MixedGenStatusUnstrictTag4")));
+
+    Ok(())
+}

@@ -349,5 +349,62 @@ mod test {
                 Some(&TypeFqn::from("StrictTypes.Dependency"))
             );
         }
+
+        // Index<&'static str>, Display for Symbols & SymbolicSys, SymbolicSys::new, and validate()
+        use alloc::string::ToString as _;
+        assert_eq!(sys.as_symbols()["StrictTypes.Dependency"], dep_id);
+        let sym_disp = sys.as_symbols().to_string();
+        assert!(sym_disp.contains("StrictTypes.Dependency =>"));
+        let sys_disp = sys.to_string();
+        assert!(sys_disp.contains("typesys --"));
+
+        let mut dup_syms = sys.as_symbols().clone();
+        assert!(matches!(
+            dup_syms.update_unchecked(dep_id, Some(TypeFqn::from("StrictTypes.Dependency"))),
+            Err(translate::Error::RepeatedType { .. })
+        ));
+
+        // Inject dangling symbol + duplicate FQN across two distinct SemIds and check validate()
+        let ghost_id = SemId::from_byte_array([0xDD; 32]);
+        let mut custom_set = sys.as_symbols().symbols.clone();
+        custom_set
+            .push(TypeSymbol::with(
+                ghost_id,
+                TypeFqn::from("StrictTypes.Dependency"),
+            ))
+            .unwrap();
+        let bad_symbols = Symbols::from_parts(sys.as_symbols().libs.clone(), custom_set);
+        let mut bad_types = sys.clone().into_type_system();
+        bad_types
+            .insert_unchecked(
+                SemId::from_byte_array([0xCC; 32]),
+                Ty::tuple(fields!(SemId::from_byte_array([0xBB; 32]))),
+            )
+            .unwrap();
+        let bad_sys = SymbolicSys::new(bad_types, bad_symbols);
+        let errs = bad_sys.validate().unwrap_err();
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, translate::Error::UnknownType(id) if *id == ghost_id))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, translate::Error::RepeatedType { .. }))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, translate::Error::InnerTypeAbsent { .. }))
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "is absent in the type system")]
+    fn symbols_index_missing_panics() {
+        let sys = SystemBuilder::new()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let _ = sys.as_symbols()["Std.NonExistent"];
     }
 }

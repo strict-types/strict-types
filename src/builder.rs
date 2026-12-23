@@ -1014,3 +1014,237 @@ impl<
         Ok(writer.register_ascii(&C::strict_dumb(), &Rest::strict_dumb(), sizing))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::LibBuilder;
+
+    struct NoopParent;
+    impl TypedParent for NoopParent {}
+
+    struct NoopUnion(NoopWriter);
+    impl TypedParent for NoopUnion {}
+
+    impl WriteUnion for NoopUnion {
+        type Parent = NoopWriter;
+        type TupleWriter = StructWriter<Self>;
+        type StructWriter = StructWriter<Self>;
+
+        fn write_unit(self, _name: VariantName) -> Result<Self, IoError> { Ok(self) }
+        fn write_tuple(
+            self,
+            _name: VariantName,
+            inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+        ) -> Result<Self, IoError> {
+            inner(StructWriter::unnamed(self, true))
+        }
+        fn write_struct(
+            self,
+            _name: VariantName,
+            inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
+        ) -> Result<Self, IoError> {
+            inner(StructWriter::unnamed(self, false))
+        }
+        fn complete(self) -> Self::Parent { self.0 }
+    }
+
+    impl DefineUnion for NoopUnion {
+        type Parent = NoopWriter;
+        type TupleDefiner = StructWriter<Self>;
+        type StructDefiner = StructWriter<Self>;
+        type UnionWriter = NoopUnion;
+
+        fn define_unit(self, _name: VariantName) -> Self { self }
+        fn define_tuple(
+            self,
+            _name: VariantName,
+            inner: impl FnOnce(Self::TupleDefiner) -> Self,
+        ) -> Self {
+            inner(StructWriter::unnamed(self, true))
+        }
+        fn define_struct(
+            self,
+            _name: VariantName,
+            inner: impl FnOnce(Self::StructDefiner) -> Self,
+        ) -> Self {
+            inner(StructWriter::unnamed(self, false))
+        }
+        fn complete(self) -> Self::UnionWriter { self }
+    }
+
+    struct NoopWriter;
+    impl TypedParent for NoopWriter {}
+    impl TypedWrite for NoopWriter {
+        type TupleWriter = StructWriter<Self>;
+        type StructWriter = StructWriter<Self>;
+        type UnionDefiner = NoopUnion;
+
+        fn write_union<T: StrictUnion>(
+            self,
+            inner: impl FnOnce(Self::UnionDefiner) -> Result<Self, IoError>,
+        ) -> Result<Self, IoError> {
+            inner(NoopUnion(self))
+        }
+        fn write_enum<T: StrictEnum>(self, _value: T) -> Result<Self, IoError>
+        where u8: From<T> {
+            Ok(self)
+        }
+        fn write_tuple<T: StrictTuple>(
+            self,
+            inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+        ) -> Result<Self, IoError> {
+            inner(StructWriter::tuple::<T>(self))
+        }
+        fn write_struct<T: StrictStruct>(
+            self,
+            inner: impl FnOnce(Self::StructWriter) -> Result<Self, IoError>,
+        ) -> Result<Self, IoError> {
+            inner(StructWriter::structure::<T>(self))
+        }
+    }
+
+    #[test]
+    fn default_typed_write_and_writer_state_helpers() {
+        let w = NoopWriter
+            .write_unit::<()>()
+            .unwrap()
+            .register_primitive(Primitive::U8)
+            .register_array(&0u8, 4)
+            .register_unicode(Sizing::U8)
+            .register_ascii(&0u8, &0u8, Sizing::U8)
+            .register_list(&0u8, Sizing::U8)
+            .register_set(&0u8, Sizing::U8)
+            .register_map(&0u8, &0u16, Sizing::U8);
+        let w = w
+            .register_tuple(|tw| Ok(WriteTuple::complete(WriteTuple::write_field(tw, &1u8)?)))
+            .unwrap();
+
+        // Exercise Option<u8>::Some(7) and Option<u8>::None through NoopWriter
+        let w = Some(7u8).strict_build(w).unwrap();
+        let w = None::<u8>.strict_build(w).unwrap();
+        let w = w.write_enum(crate::stl::Bool::True).unwrap();
+        let w = Byte(1).strict_build(w).unwrap();
+        let w = w
+            .write_union::<Option<u8>>(|u| {
+                let u = u
+                    .define_struct(vname!("some"), |d| {
+                        DefineStruct::complete(DefineStruct::define_field::<u8>(d, fname!("v")))
+                    })
+                    .define_unit(vname!("none"));
+                let u = DefineUnion::complete(u);
+                let u = u.write_struct(vname!("some"), |sw| {
+                    Ok(WriteStruct::complete(WriteStruct::write_field(
+                        sw,
+                        fname!("v"),
+                        &1u8,
+                    )?))
+                })?;
+                Ok(WriteUnion::complete(u))
+            })
+            .unwrap();
+        assert_eq!(None::<u8>.variant_name(), "none");
+        assert_eq!(Some(7u8).variant_name(), "some");
+        assert_eq!(Box::new(Some(7u8)).variant_name(), "some");
+
+        // StructWriter helpers
+        let sw = StructWriter::unnamed(NoopParent, false);
+        assert!(sw.is_struct());
+        assert!(!sw.is_tuple());
+        assert_eq!(sw.fields_count(), 0);
+        let _ = sw.into_parent();
+
+        let tw = StructWriter::unnamed(NoopParent, true);
+        assert!(tw.is_tuple());
+        assert!(!tw.is_struct());
+
+        // UnionWriter helpers
+        let sink = UnionWriter::sink();
+        assert!(sink.variants().is_empty());
+        assert!(!sink.is_written());
+
+        let mut uw = UnionWriter::with::<Option<u8>>();
+        assert_eq!(uw.variants().len(), 2);
+        assert!(!uw.is_written());
+        uw.define_variant(vname!("none"));
+        uw.define_variant(vname!("some"));
+        uw.complete_definition();
+        uw.write_variant(vname!("some"));
+        assert!(uw.is_written());
+        uw.complete_write();
+
+        // Confined<String>, Confined<VecDeque>, Array
+        assert_eq!(Confined::<String, 0, 16>::strict_name(), None);
+        let _ = Confined::<String, 0, 16>::default()
+            .strict_build(NoopWriter)
+            .unwrap();
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestBuilder", crate)]
+        struct DequeAndArray {
+            d_bytes: Confined<VecDeque<u8>, 0, 8>,
+            d_u16: Confined<VecDeque<u16>, 0, 8>,
+            arr: Array<u8, 4>,
+        }
+        let _ = DequeAndArray::default().strict_build(w).unwrap();
+        let _ = NoopWriter
+            .write_tuple::<Byte>(|tw| Ok(WriteTuple::complete(WriteTuple::write_field(tw, &0u8)?)))
+            .unwrap();
+        let lib = LibBuilder::with("TestBuilder", None)
+            .transpile::<DequeAndArray>()
+            .compile()
+            .unwrap();
+        assert!(lib.types.contains_key(&tn!("DequeAndArray")));
+    }
+
+    #[cfg(feature = "heapless")]
+    #[test]
+    fn heapless_vec_u16_deque_and_confined_ascii() {
+        use crate::stl::{AlphaNum, AlphaUpper, std_stl};
+
+        #[derive(StrictDumb, StrictType)]
+        #[strict_type(
+            lib = "TestHeaplessBuilder",
+            dumb = Self {
+                vec_u16: Confined::default(),
+                deq_u8: Confined::default(),
+                deq_u16: Confined::default(),
+                conf_ascii: Confined::try_from(HeaplessAscii::try_from_str("Ab").unwrap()).unwrap(),
+            },
+            crate
+        )]
+        struct ExtraHeapless {
+            vec_u16: Confined<heapless::Vec<u16, 4>, 0, 4>,
+            deq_u8: Confined<heapless::Deque<u8, 4>, 0, 4>,
+            deq_u16: Confined<heapless::Deque<u16, 4>, 0, 4>,
+            conf_ascii: Confined<HeaplessAscii<8, AlphaUpper, AlphaNum>, 1, 8>,
+        }
+
+        let lib = LibBuilder::with("TestHeaplessBuilder", [std_stl().to_dependency_types()])
+            .transpile::<ExtraHeapless>()
+            .compile()
+            .unwrap();
+        assert!(lib.types.contains_key(&tn!("ExtraHeapless")));
+    }
+
+    #[test]
+    #[should_panic(expected = "writing tuple field to struct")]
+    fn struct_writer_tuple_field_on_struct_panics() {
+        let sw = StructWriter::unnamed(NoopParent, false);
+        let _ = WriteTuple::write_field(sw, &1u8);
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown variant `bogus`")]
+    fn union_writer_unknown_tag_panics() {
+        let uw = UnionWriter::with::<Option<u8>>();
+        let _ = uw.tag_by_name(&vname!("bogus"));
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown variant `bogus`")]
+    fn union_writer_define_unknown_panics() {
+        let mut uw = UnionWriter::with::<Option<u8>>();
+        uw.define_variant(vname!("bogus"));
+    }
+}

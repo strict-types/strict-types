@@ -453,6 +453,80 @@ mod test {
         ));
     }
 
+    #[test]
+    fn inline_refs_type_ref_display_and_typelib_populate() {
+        use alloc::string::ToString as _;
+
+        let ext = ExternRef::with(TypeLibId::from_byte_array([9u8; 32]), SemId::U8);
+        assert!(ext.to_string().contains('.'));
+
+        // InlineRef2
+        let ir2_named = InlineRef2::Named(SemId::UNIT);
+        let ir2_ext = InlineRef2::Extern(ext.clone());
+        assert!(!ir2_named.is_compound());
+        assert!(!ir2_named.is_byte());
+        assert!(!ir2_named.is_unicode_char());
+        assert_eq!(ir2_named.to_string(), SemId::UNIT.to_string());
+        assert_eq!(ir2_ext.to_string(), ext.to_string());
+
+        // InlineRef1
+        let ir1_inline_byte = InlineRef1::Inline(Ty::BYTE);
+        let ir1_inline_uni = InlineRef1::Inline(Ty::UNICODE);
+        let ir1_inline_comp = InlineRef1::Inline(Ty::tuple(fields!(ir2_named.clone(), ir2_ext)));
+        let ir1_named = InlineRef1::Named(SemId::UNIT);
+        let ir1_ext = InlineRef1::Extern(ext.clone());
+        assert!(ir1_inline_byte.is_byte());
+        assert!(ir1_inline_uni.is_unicode_char());
+        assert!(ir1_inline_comp.is_compound());
+        assert!(!ir1_named.is_compound());
+        assert!(!ir1_named.is_byte());
+        assert!(!ir1_named.is_unicode_char());
+        assert_eq!(ir1_named.to_string(), SemId::UNIT.to_string());
+        assert_eq!(ir1_ext.to_string(), ext.to_string());
+        assert!(!ir1_inline_comp.to_string().is_empty());
+
+        // InlineRef
+        let ir_inline_byte = InlineRef::Inline(Ty::BYTE);
+        let ir_inline_uni = InlineRef::Inline(Ty::UNICODE);
+        let ir_inline_comp =
+            InlineRef::Inline(Ty::tuple(fields!(ir1_named.clone(), ir1_ext.clone())));
+        let ir_named = InlineRef::Named(SemId::UNIT);
+        let ir_ext = InlineRef::Extern(ext.clone());
+        assert!(ir_inline_byte.is_byte());
+        assert!(ir_inline_uni.is_unicode_char());
+        assert!(ir_inline_comp.is_compound());
+        assert!(!ir_named.is_compound());
+        assert!(!ir_named.is_byte());
+        assert!(!ir_named.is_unicode_char());
+        assert_eq!(ir_named.to_string(), SemId::UNIT.to_string());
+        assert_eq!(ir_ext.to_string(), ext.to_string());
+        assert!(!ir_inline_comp.to_string().is_empty());
+
+        // LibRef
+        let lr_inline_byte = LibRef::Inline(Ty::BYTE);
+        let lr_inline_uni = LibRef::Inline(Ty::UNICODE);
+        let lr_inline_comp = LibRef::Inline(Ty::tuple(fields!(ir_named.clone(), ir_ext.clone())));
+        let lr_named = LibRef::Named(SemId::UNIT);
+        let lr_ext = LibRef::Extern(ext);
+        assert!(lr_inline_byte.is_byte());
+        assert!(lr_inline_uni.is_unicode_char());
+        assert!(lr_inline_comp.is_compound());
+        assert!(!lr_named.is_compound());
+        assert!(!lr_named.is_byte());
+        assert!(!lr_named.is_unicode_char());
+        assert_eq!(lr_named.to_string(), SemId::UNIT.to_string());
+        assert!(!lr_ext.to_string().is_empty());
+        assert!(!lr_inline_comp.to_string().is_empty());
+
+        // TypeLib::strict_dumb and populate
+        let mut dumb = TypeLib::strict_dumb();
+        assert!(dumb.populate(tn!("FreshType"), Ty::UNIT).is_ok());
+        assert_eq!(
+            dumb.populate(tn!("FreshType"), Ty::U8),
+            Err(CompileError::DuplicateName(tn!("FreshType")))
+        );
+    }
+
     #[cfg(feature = "serde")]
     #[test]
     fn symbol_ref_serde_camel_case() {

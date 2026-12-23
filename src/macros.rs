@@ -373,3 +373,88 @@ macro_rules! variants {
         }
     };
 }
+
+#[cfg(test)]
+mod test {
+    use crate::ast::{EnumVariants, NamedFields, UnionVariants, UnnamedFields};
+    use crate::{SemId, StrictDumb, StrictStruct, StrictTuple};
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug, From)]
+    struct MacroNewtype(u16);
+    impl_strict_newtype!(MacroNewtype, "MacroTest");
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+    struct MacroCustomNewtype(u16);
+    impl From<u16> for MacroCustomNewtype {
+        fn from(v: u16) -> Self { Self(v) }
+    }
+    impl_strict_newtype!(MacroCustomNewtype, "MacroTest", 7u16);
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+    struct MacroStruct {
+        alpha: u8,
+        beta: u16,
+    }
+    impl_strict_struct!(MacroStruct, "MacroTest"; alpha, beta);
+
+    #[test]
+    fn formatter_and_ast_builder_macros() {
+        assert_eq!(MacroNewtype::strict_dumb(), MacroNewtype(0));
+        assert_eq!(MacroNewtype::FIELD_COUNT, 1);
+        assert_eq!(MacroCustomNewtype::strict_dumb(), MacroCustomNewtype(7));
+        assert_eq!(MacroStruct::strict_dumb(), MacroStruct {
+            alpha: 0,
+            beta: 0
+        });
+        assert_eq!(MacroStruct::ALL_FIELDS, &["alpha", "beta"]);
+        strict_encoding_test::test_object_encoding_roundtrip::<_, 64>(&MacroNewtype(42)).unwrap();
+        strict_encoding_test::test_object_encoding_roundtrip::<_, 64>(&MacroStruct {
+            alpha: 3,
+            beta: 9,
+        })
+        .unwrap();
+
+        assert_eq!(ident!("id_{}", 1).as_str(), "id_1");
+        assert_eq!(tn!("Type{}", 2).as_str(), "Type2");
+        assert_eq!(vname!("var{}", 3).as_str(), "var3");
+        assert_eq!(fname!("field{}", 4).as_str(), "field4");
+        assert_eq!(libname!("Lib{}", 5).as_str(), "Lib5");
+
+        let unnamed: UnnamedFields<SemId> = fields!(SemId::UNIT, SemId::BYTE);
+        assert_eq!(unnamed.len(), 2);
+        let named_lit: NamedFields<SemId> = fields!("first" => SemId::UNIT);
+        let named_expr: NamedFields<SemId> = fields!(fname!("first") => SemId::UNIT);
+        assert_eq!(named_lit, named_expr);
+
+        let ev_range: EnumVariants = variants!(0..=3);
+        assert_eq!(ev_range.len(), 4);
+        let ev_list: EnumVariants = variants!("one", "two");
+        assert_eq!(ev_list.len(), 2);
+
+        let uv_auto: UnionVariants<SemId> = variants!("none" => SemId::UNIT, "some" => SemId::U8);
+        assert_eq!(uv_auto.len(), 2);
+        let uv_tagged: UnionVariants<SemId> =
+            variants!("first" => 10 => SemId::UNIT, "second" => 20 => SemId::U8);
+        assert_eq!(uv_tagged.tag_by_name(&vname!("second")), Some(20));
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid identifier name from formatter")]
+    fn ident_formatter_invalid_panics() { let _ = ident!("{}", "1invalid"); }
+
+    #[test]
+    #[should_panic(expected = "invalid type name from formatter")]
+    fn tn_formatter_invalid_panics() { let _ = tn!("{}", "lowercase"); }
+
+    #[test]
+    #[should_panic(expected = "invalid variant name from formatter")]
+    fn vname_formatter_invalid_panics() { let _ = vname!("{}", "Uppercase"); }
+
+    #[test]
+    #[should_panic(expected = "invalid field name from formatter")]
+    fn fname_formatter_invalid_panics() { let _ = fname!("{}", "Uppercase"); }
+
+    #[test]
+    #[should_panic(expected = "invalid library name from formatter")]
+    fn libname_formatter_invalid_panics() { let _ = libname!("{}", "lowercase"); }
+}

@@ -118,3 +118,42 @@ impl MemoryLayout {
         root.expect("invalid type layout with zero items")
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{LibBuilder, SystemBuilder};
+
+    #[test]
+    fn memory_layout_from_owned_and_borrowed_type_tree() {
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "TestMemLayout", crate)]
+        struct Pair {
+            left: u16,
+            right: u32,
+        }
+
+        let lib = LibBuilder::with("TestMemLayout", None)
+            .transpile::<Pair>()
+            .compile()
+            .unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let tree = sys.type_tree("TestMemLayout.Pair").unwrap();
+        let from_ref = MemoryLayout::from(&tree);
+        let from_owned = MemoryLayout::from(tree);
+        assert_eq!(from_ref, from_owned);
+
+        #[cfg(feature = "vesper")]
+        {
+            use alloc::string::ToString as _;
+            assert_eq!(
+                from_owned.to_string(),
+                from_owned.to_vesper().display().to_string()
+            );
+        }
+    }
+}

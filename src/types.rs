@@ -395,14 +395,236 @@ pub struct TypeInfo<T: StrictType> {
 
 #[cfg(test)]
 mod test {
+    use alloc::string::ToString as _;
+
     use amplify::confined::TinyVec;
 
     use super::*;
+    use crate::LibBuilder;
+
+    #[derive(Default)]
+    struct DefaultNamedType;
+    impl StrictType for DefaultNamedType {
+        const STRICT_LIB_NAME: &'static str = "TestTypes";
+        fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+            writer.write_unit::<Self>()
+        }
+    }
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+    struct ValidTuple(u8, u16);
+    impl StrictType for ValidTuple {
+        const STRICT_LIB_NAME: &'static str = "TestTypes";
+        fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+            use crate::WriteTuple as _;
+            writer.write_tuple::<Self>(|w| {
+                Ok(w.write_field(&self.0)?.write_field(&self.1)?.complete())
+            })
+        }
+    }
+    impl StrictProduct for ValidTuple {}
+    impl StrictTuple for ValidTuple {
+        const FIELD_COUNT: u8 = 2;
+    }
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+    struct ValidStruct {
+        a: u8,
+    }
+    impl StrictType for ValidStruct {
+        const STRICT_LIB_NAME: &'static str = "TestTypes";
+        fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+            use crate::WriteStruct as _;
+            writer.write_struct::<Self>(|w| Ok(w.write_field(fname!("a"), &self.a)?.complete()))
+        }
+    }
+    impl StrictProduct for ValidStruct {}
+    impl StrictStruct for ValidStruct {
+        const ALL_FIELDS: &'static [&'static str] = &["a"];
+    }
+
+    #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+    enum SampleEnum {
+        #[default]
+        Zero = 0,
+        Ten = 10,
+    }
+    impl From<SampleEnum> for u8 {
+        fn from(v: SampleEnum) -> u8 { v as u8 }
+    }
+    impl TryFrom<u8> for SampleEnum {
+        type Error = VariantError<u8>;
+        fn try_from(v: u8) -> Result<Self, Self::Error> {
+            match v {
+                0 => Ok(SampleEnum::Zero),
+                10 => Ok(SampleEnum::Ten),
+                other => Err(VariantError::with::<Self>(other)),
+            }
+        }
+    }
+    impl StrictType for SampleEnum {
+        const STRICT_LIB_NAME: &'static str = "TestTypes";
+        fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+            writer.write_enum(*self)
+        }
+    }
+    impl StrictSum for SampleEnum {
+        const ALL_VARIANTS: &'static [(u8, &'static str)] = &[(0, "zero"), (10, "ten")];
+        fn variant_name(&self) -> &'static str {
+            match self {
+                SampleEnum::Zero => "zero",
+                SampleEnum::Ten => "ten",
+            }
+        }
+    }
+    impl StrictEnum for SampleEnum {}
 
     #[test]
-    fn name_derivation() {
+    fn name_derivation_and_builder() {
         assert_eq!(Option::<TinyVec<u8>>::strict_name(), None);
+        assert_eq!(PhantomData::<u8>::strict_name(), None);
         assert_eq!(type_name::<&'static [u8; 32]>(), "u832");
         assert_eq!(sanitize_type_ident("&'a [u8; 32]"), "U832");
+        assert_eq!(sanitize_type_ident(""), "T");
+        assert_eq!(
+            sanitize_type_ident("_leading_underscore"),
+            "T_leading_underscore"
+        );
+        assert_eq!(sanitize_type_ident("123_digits"), "T123_digits");
+        assert_eq!(
+            sanitize_type_ident("my_crate::inner::item-name!"),
+            "Itemname"
+        );
+
+        assert_eq!(
+            DefaultNamedType::strict_name(),
+            Some(tn!("DefaultNamedType"))
+        );
+        assert_eq!(<&u16 as StrictType>::strict_name(), Some(tn!("U16")));
+
+        let built = TypeNameBuilder::new("Generic")
+            .push_strict::<u16>()
+            .push_strict::<Option<u8>>()
+            .push_raw::<str>()
+            .push_const(32usize)
+            .finish();
+        assert_eq!(built.as_str(), "GenericU16Optionu8str32");
+
+        // Exercise `&T` and `PhantomData<T>` strict_build via LibBuilder
+        #[derive(Default)]
+        struct RefAndPhantom;
+        impl StrictType for RefAndPhantom {
+            const STRICT_LIB_NAME: &'static str = "TestTypes";
+            fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+                use crate::WriteStruct as _;
+                let r: &u16 = &7u16;
+                writer.write_struct::<Self>(|w| {
+                    Ok(w.write_field(fname!("r"), &r)?
+                        .write_field(fname!("p"), &PhantomData::<u8>)?
+                        .complete())
+                })
+            }
+        }
+        impl StrictProduct for RefAndPhantom {}
+        impl StrictStruct for RefAndPhantom {
+            const ALL_FIELDS: &'static [&'static str] = &["r", "p"];
+        }
+        let sym = LibBuilder::with("TestTypes", None)
+            .transpile::<RefAndPhantom>()
+            .compile_symbols()
+            .unwrap();
+        assert!(sym.types().contains_key(&tn!("RefAndPhantom")));
+    }
+
+    #[test]
+    fn type_info_and_variant_helpers() {
+        let e1 = VariantError::with::<SampleEnum>(99u8);
+        let e2 = VariantError::typed("SampleEnum", 99u8);
+        let e3 = VariantError::untyped(99u8);
+        assert_eq!(e1, e2);
+        assert!(e1.to_string().contains("99"));
+        assert_eq!(e3.0, None);
+
+        let ti_tuple = ValidTuple::strict_type_info();
+        assert_eq!(ti_tuple.lib, libname!("TestTypes"));
+        assert!(matches!(ti_tuple.cls, TypeClass::Tuple(2)));
+
+        let ti_struct = ValidStruct::strict_type_info();
+        assert!(matches!(ti_struct.cls, TypeClass::Struct(&["a"])));
+
+        let ti_union = Option::<u8>::strict_type_info();
+        assert_eq!(ti_union.name, None);
+        assert!(matches!(ti_union.cls, TypeClass::Union(_)));
+
+        let ti_enum = SampleEnum::strict_type_info();
+        assert_eq!(ti_enum.dumb, SampleEnum::Zero);
+        assert!(matches!(ti_enum.cls, TypeClass::Enum(_)));
+
+        assert_eq!(SampleEnum::variant_name_by_tag(10), Some(vname!("ten")));
+        assert_eq!(SampleEnum::variant_name_by_tag(3), None);
+        assert_eq!(SampleEnum::Ten.variant_ord(), 10);
+        assert_eq!(
+            SampleEnum::from_variant_name(&vname!("ten")).unwrap(),
+            SampleEnum::Ten
+        );
+        assert!(SampleEnum::from_variant_name(&vname!("missing")).is_err());
+        assert_eq!(u8::from(SampleEnum::Ten), 10);
+        assert_eq!(SampleEnum::try_from(0u8).unwrap(), SampleEnum::Zero);
+
+        let compiled = LibBuilder::with("TestTypes", None)
+            .transpile::<DefaultNamedType>()
+            .transpile::<ValidTuple>()
+            .transpile::<ValidStruct>()
+            .transpile::<SampleEnum>()
+            .compile()
+            .unwrap();
+        assert_eq!(compiled.types.len(), 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not contain a single field defined")]
+    fn zero_field_tuple_check_panics() {
+        #[derive(Default)]
+        struct BadTuple;
+        impl StrictType for BadTuple {
+            const STRICT_LIB_NAME: &'static str = "TestTypes";
+            fn strict_build<W: TypedWrite>(&self, w: W) -> Result<W, IoError> { Ok(w) }
+        }
+        impl StrictProduct for BadTuple {}
+        impl StrictTuple for BadTuple {
+            const FIELD_COUNT: u8 = 0;
+        }
+        BadTuple::strict_check_fields();
+    }
+
+    #[test]
+    #[should_panic(expected = "contains repeated field names")]
+    fn duplicate_struct_fields_check_panics() {
+        #[derive(Default)]
+        struct DupStruct;
+        impl StrictType for DupStruct {
+            const STRICT_LIB_NAME: &'static str = "TestTypes";
+            fn strict_build<W: TypedWrite>(&self, w: W) -> Result<W, IoError> { Ok(w) }
+        }
+        impl StrictProduct for DupStruct {}
+        impl StrictStruct for DupStruct {
+            const ALL_FIELDS: &'static [&'static str] = &["x", "x"];
+        }
+        DupStruct::strict_check_fields();
+    }
+
+    #[test]
+    #[should_panic(expected = "contains repeated variant ids")]
+    fn duplicate_variant_ids_check_panics() {
+        struct DupTagSum;
+        impl StrictType for DupTagSum {
+            const STRICT_LIB_NAME: &'static str = "TestTypes";
+            fn strict_build<W: TypedWrite>(&self, w: W) -> Result<W, IoError> { Ok(w) }
+        }
+        impl StrictSum for DupTagSum {
+            const ALL_VARIANTS: &'static [(u8, &'static str)] = &[(1, "a"), (1, "b")];
+            fn variant_name(&self) -> &'static str { "a" }
+        }
+        DupTagSum::strict_check_variants();
     }
 }

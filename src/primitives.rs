@@ -466,7 +466,32 @@ mod test {
                 .ty,
             crate::NumCls::Unsigned
         );
+
+        // Runtime constructor invocations and Display formatting across all classes
+        let nz = Primitive::non_zero(4);
+        let fl = Primitive::float(8);
+        let sg = Primitive::signed(32);
+        assert_eq!(nz, Primitive::N32);
+        assert_eq!(fl, Primitive::F64);
+        assert_eq!(sg, Primitive::I256);
+        assert_eq!(Primitive::UNIT.to_string(), "()");
+        assert_eq!(Primitive::BYTE.to_string(), "Byte");
+        assert_eq!(Primitive::F16B.to_string(), "F16b");
+        assert_eq!(Primitive::U32.to_string(), "U32");
+        assert_eq!(Primitive::I64.to_string(), "I64");
+        assert_eq!(nz.to_string(), "N32");
+        assert_eq!(fl.to_string(), "F64");
+        assert_eq!(
+            Primitive::U32.info().into_code(),
+            Primitive::U32.into_code()
+        );
+        assert_eq!(Primitive::F16B.info().byte_size(), 2);
+        assert_eq!(Primitive::BYTE.info().byte_size(), 1);
     }
+
+    #[test]
+    #[should_panic(expected = "primitive byte size >= 32 must be a multiple of 16")]
+    fn unaligned_large_byte_size_panics() { let _ = Primitive::unsigned(40); }
 
     #[test]
     #[should_panic(expected = "primitive byte size must be in 1..=528")]

@@ -767,4 +767,414 @@ mod tests {
         assert!(tokens.contains("from_static (\"Plain\")"), "{tokens}");
         assert!(!tokens.contains("TypeNameBuilder"), "{tokens}");
     }
+
+    #[test]
+    fn type_and_member_name_validation_errors() {
+        // Empty type rename & >100 chars type rename
+        let empty_type_rename: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", rename = "")]
+            struct ValidIdent(u8);
+        };
+        assert!(
+            StrictDerive::try_from(empty_type_rename)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("length must be between 1 and 100")
+        );
+
+        let too_long_type = "A".repeat(101);
+        let long_type_rename: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", rename = #too_long_type)]
+            struct ValidIdent(u8);
+        };
+        assert!(
+            StrictDerive::try_from(long_type_rename)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("length must be between 1 and 100")
+        );
+
+        // Type name not starting with uppercase ASCII letter
+        let lower_type_rename: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", rename = "lowerType")]
+            struct ValidIdent(u8);
+        };
+        assert!(
+            StrictDerive::try_from(lower_type_rename)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must start with an uppercase ASCII letter")
+        );
+
+        let unrenamed_lower: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            #[allow(non_camel_case_types)]
+            struct lower_ident(u8);
+        };
+        assert!(
+            StrictDerive::try_from(unrenamed_lower)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must start with an uppercase ASCII letter")
+        );
+
+        // Type name with invalid non-alphanumeric character
+        let bad_char_type: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", rename = "Bad-Type")]
+            struct ValidIdent(u8);
+        };
+        assert!(
+            StrictDerive::try_from(bad_char_type)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must contain only ASCII alphanumeric or `_` characters")
+        );
+
+        // Field / variant member name: empty, >100 chars, uppercase start, invalid chars
+        let empty_field: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct S {
+                #[strict_type(rename = "")]
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(empty_field)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("strict field name `` length must be between 1 and 100")
+        );
+
+        let too_long_member = "a".repeat(101);
+        let long_field: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct S {
+                #[strict_type(rename = #too_long_member)]
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(long_field)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("length must be between 1 and 100")
+        );
+
+        let upper_field: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct S {
+                #[strict_type(rename = "UpperStart")]
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(upper_field)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must start with a lowercase ASCII letter or `_`")
+        );
+
+        let bad_char_variant: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum E {
+                #[strict_type(rename = "bad-variant")]
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(bad_char_variant)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must contain only ASCII alphanumeric or `_` characters")
+        );
+
+        // Duplicate field name inside an enum struct variant
+        let dup_variant_field: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum E {
+                Var {
+                    first_val: u8,
+                    #[strict_type(rename = "firstVal")]
+                    second_val: u16,
+                },
+            }
+        };
+        assert!(
+            StrictDerive::try_from(dup_variant_field)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate strict field name `firstVal` in variant `E::Var`")
+        );
+    }
+
+    #[test]
+    fn lifetime_plus_type_and_const_generics_in_strict_name() {
+        let renamed: DeriveInput = parse_quote! {
+            #[strict_type(lib = "TestLib", rename = "ExplicitName")]
+            struct OrigName(u8);
+        };
+        let ts_ren = StrictDerive::try_from(renamed)
+            .unwrap()
+            .derive_type()
+            .unwrap()
+            .to_string();
+        assert!(ts_ren.contains("\"ExplicitName\""));
+
+        let named_union: DeriveInput = parse_quote! {
+            #[strict_type(lib = "TestLib", tags = order)]
+            enum RichUnion {
+                #[strict_type(dumb)]
+                Unit,
+                Tuple(u8, #[strict_type(skip)] u16),
+                Struct {
+                    alpha: u8,
+                    #[strict_type(skip)]
+                    skipped: u16,
+                },
+            }
+        };
+        let ts_union = StrictDerive::try_from(named_union)
+            .unwrap()
+            .derive_type()
+            .unwrap()
+            .to_string();
+        assert!(ts_union.contains("define_struct"));
+        assert!(ts_union.contains("write_struct"));
+        let input: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct Mixed<'a, T, Raw, const N: usize> {
+                item: T,
+                marker: core::marker::PhantomData<Raw>,
+                #[strict_type(skip)]
+                borrow: Option<&'a [u8; N]>,
+            }
+        };
+        let ts = StrictDerive::try_from(input)
+            .unwrap()
+            .derive_type()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("TypeNameBuilder :: new (\"Mixed\")"));
+        assert!(ts.contains(". push_strict :: < T > ()"));
+        assert!(ts.contains(". push_raw :: < Raw > ()"));
+        assert!(ts.contains(". push_const (N)"));
+    }
+
+    #[test]
+    fn enum_tags_sum_body_and_union_build_branches() {
+        // Unsupported union and uninhabited enum
+        let u: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            union U {
+                a: u8,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(u)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("not supported in unions")
+        );
+
+        // Missing tags
+        let missing_tags: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            enum NoTags {
+                A,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(missing_tags)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("requires the `tags` argument")
+        );
+
+        // Primitive enum with tags != repr
+        let prim_order: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum PrimOrder {
+                A,
+                B,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(prim_order)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("primitive enum types must always use `tags = repr`")
+        );
+
+        // Associated enum with tags = repr
+        let assoc_repr: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = repr)]
+            enum AssocRepr {
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(assoc_repr)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("associated enum types cannot use `tags = repr`")
+        );
+
+        // > 256 variants
+        let many = (0..257).map(|i| Ident::new(&format!("V{i}"), Span::call_site()));
+        let too_many: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum TooMany {
+                #( #many(u8), )*
+            }
+        };
+        assert!(
+            StrictDerive::try_from(too_many)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("more than 256 variants")
+        );
+
+        // Variant `tag = ...` on primitive `tags = repr` enum
+        let repr_with_tag: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = repr)]
+            #[repr(u8)]
+            enum ReprWithTag {
+                #[strict_type(tag = 1)]
+                A = 1,
+            }
+        };
+        assert!(
+            StrictDerive::try_from(repr_with_tag)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("not allowed on primitive enums")
+        );
+
+        // Variant tag out of u8 range
+        let overflow_tag: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = custom)]
+            enum OverflowTag {
+                #[strict_type(tag = 256)]
+                A(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(overflow_tag)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("must be an integer in `0..=255`")
+        );
+
+        // Duplicate tag via `tags = order` implicit index colliding with earlier explicit `tag = 1`
+        let order_collision: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum OrderCollision {
+                #[strict_type(tag = 1)]
+                First(u8),
+                Second(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(order_collision)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate variant tag `1` for variant `Second`")
+        );
+
+        // Missing tag on `tags = custom`
+        let missing_custom: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = custom)]
+            enum MissingCustom {
+                #[strict_type(tag = 1)]
+                First(u8),
+                Second(u8),
+            }
+        };
+        assert!(
+            StrictDerive::try_from(missing_custom)
+                .unwrap()
+                .derive_type()
+                .unwrap_err()
+                .to_string()
+                .contains("tag is required for variant `Second`")
+        );
+
+        // Primitive `tags = repr` enum with const generic (inline const check, without into_u8 /
+        // try_from_u8)
+        let generic_prim: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = repr)]
+            #[repr(u8)]
+            enum GenericPrim<const N: usize> {
+                Zero = 0,
+                One = 1,
+            }
+        };
+        let ts = StrictDerive::try_from(generic_prim)
+            .unwrap()
+            .derive_type()
+            .unwrap()
+            .to_string();
+        assert!(ts.contains("Self :: Zero as u128"));
+        assert!(!ts.contains("TryFrom"));
+
+        // Direct test of `derive_union_build` empty unnamed `()` and empty named `{}` unit arms
+        let variants = vec![
+            ParsedVariant {
+                name: Ident::new("EmptyTuple", Span::call_site()),
+                attr: Default::default(),
+                fields: ParsedFields::Unnamed(Vec::new()),
+            },
+            ParsedVariant {
+                name: Ident::new("EmptyStruct", Span::call_site()),
+                attr: Default::default(),
+                fields: ParsedFields::Named(Vec::new()),
+            },
+        ];
+        let trait_crate: Path = parse_quote!(strict_types);
+        let union_ts = derive_union_build(
+            &Ident::new("Demo", Span::call_site()),
+            &variants,
+            &trait_crate,
+        )
+        .unwrap()
+        .to_string();
+        assert!(union_ts.contains("Self :: EmptyTuple () => u . write_unit"));
+        assert!(union_ts.contains("Self :: EmptyStruct { } => u . write_unit"));
+    }
 }

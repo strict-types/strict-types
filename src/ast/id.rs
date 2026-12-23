@@ -322,5 +322,19 @@ mod test {
         assert_eq!(SemId::BYTE, Ty::<SemId>::BYTE.sem_id_unnamed());
         assert_eq!(SemId::U8, Ty::<SemId>::U8.sem_id_unnamed());
         assert_eq!(SemId::UNICODE, Ty::<SemId>::UNICODE.sem_id_unnamed());
+
+        // TypeRef / PrimitiveRef helpers and 1-tuple unnamed unwrapping
+        assert!(SemId::UNICODE.is_unicode_char());
+        assert!(!SemId::UNIT.is_unicode_char());
+        assert_eq!(<SemId as PrimitiveRef>::byte(), SemId::BYTE);
+        assert_eq!(<SemId as PrimitiveRef>::unicode_char(), SemId::UNICODE);
+
+        let wrapped_transpile =
+            Ty::<crate::TranspileRef>::tuple(fields!(crate::TranspileRef::from(Ty::U8)));
+        assert_eq!(wrapped_transpile.as_wrapped_ty(), Some(&Ty::U8));
+        let wrapped_lib_ref = Ty::<crate::typelib::InlineRef>::tuple(fields!(
+            crate::typelib::InlineRef::Inline(Ty::U8)
+        ));
+        assert_ne!(wrapped_lib_ref.sem_id_unnamed(), SemId::U8);
     }
 }

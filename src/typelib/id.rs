@@ -164,3 +164,32 @@ impl TypeLib {
         TypeLibId::from_byte_array(hasher.finalize())
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{SemId, Ty};
+
+    #[test]
+    fn lib_id_midstate_and_inline_ref_sem_commit() {
+        let tag = Sha256::new_with_prefix(LIB_ID_TAG).finalize();
+        assert_eq!(&LIB_ID_TAG_MID[..32], tag.as_slice());
+        assert_eq!(&LIB_ID_TAG_MID[32..], tag.as_slice());
+
+        let ext = ExternRef::with(TypeLibId::from_byte_array([7u8; 32]), SemId::U8);
+        let mut h1 = Sha256::new();
+        LibRef::Extern(ext.clone()).sem_commit(&mut h1);
+        let mut h2 = Sha256::new();
+        InlineRef2::Extern(ext.clone()).sem_commit(&mut h2);
+        assert_eq!(h1.finalize(), h2.finalize());
+
+        let ty_inline2 = Ty::<InlineRef2>::tuple(fields!(
+            InlineRef2::Named(SemId::UNIT),
+            InlineRef2::Extern(ext)
+        ));
+        let ty_lib = Ty::<LibRef>::tuple(fields!(LibRef::Inline(Ty::tuple(fields!(
+            InlineRef::Inline(Ty::tuple(fields!(InlineRef1::Inline(ty_inline2))))
+        )))));
+        let _ = ty_lib.sem_id_named(&tn!("Deep"));
+    }
+}

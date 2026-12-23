@@ -238,4 +238,25 @@ mod test {
         let bytes = MaxLen::<1024>::to_serialized(&raw_union).unwrap();
         assert!(MaxLen::<1024>::from_serialized_slice::<UnionVariants<SemId>>(&bytes).is_err());
     }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn reject_duplicate_names_and_tags_on_serde_deserialize() {
+        let u = serde_json::to_string(&SemId::unit()).unwrap();
+
+        // Duplicate struct field names in JSON
+        let dup_fields_json =
+            alloc::format!(r#"[{{"name":"x","ty":{u}}},{{"name":"x","ty":{u}}}]"#);
+        assert!(serde_json::from_str::<NamedFields<SemId>>(&dup_fields_json).is_err());
+
+        // Duplicate enum variant tags and duplicate enum variant names in JSON
+        assert!(serde_json::from_str::<EnumVariants>(r#"["first:0","second:0"]"#).is_err());
+        assert!(serde_json::from_str::<EnumVariants>(r#"["same:0","same:1"]"#).is_err());
+
+        // Duplicate union variant tags and duplicate union variant names in JSON
+        let dup_union_tag = alloc::format!(r#"{{"first:0":{u},"second:0":{u}}}"#);
+        assert!(serde_json::from_str::<UnionVariants<SemId>>(&dup_union_tag).is_err());
+        let dup_union_name = alloc::format!(r#"{{"same:0":{u},"same:1":{u}}}"#);
+        assert!(serde_json::from_str::<UnionVariants<SemId>>(&dup_union_name).is_err());
+    }
 }

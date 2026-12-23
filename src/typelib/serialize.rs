@@ -210,3 +210,58 @@ mod _armor {
 
     impl_ascii_armor!(TypeLib);
 }
+
+#[cfg(test)]
+mod test {
+    use alloc::format;
+    use alloc::string::ToString as _;
+
+    use crate::stl::{std_stl, std_sym, strict_types_stl};
+
+    #[test]
+    fn typelib_and_symbolic_display_formatting() {
+        let std = std_stl();
+        let std_disp = std.to_string();
+        assert!(std_disp.contains("-- no dependencies"));
+
+        let st = strict_types_stl();
+        let st_disp = format!("{st:24}");
+        assert!(st_disp.contains("import Std#"));
+        assert!(st_disp.contains("data Dependency               :"));
+
+        let sym = std_sym();
+        let sym_disp = format!("{sym:24}");
+        assert!(sym_disp.contains("-- no dependencies"));
+        assert!(sym_disp.contains("data Bool                     :"));
+    }
+
+    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[test]
+    fn serialize_symbolic_and_typelib_to_files() {
+        use std::{env, fs};
+
+        use crate::StlFormat;
+
+        let dir = env::temp_dir().join(format!("strict-types-ser-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let sym = std_sym();
+        sym.serialize(Some(&dir), "0.1.0", Some("\n  Note: test"))
+            .unwrap();
+        let sty_text = fs::read_to_string(dir.join("Std@0.1.0.sty")).unwrap();
+        assert!(sty_text.contains("Note: test"));
+        sym.serialize(Some(&dir), "0.1.0", None).unwrap();
+
+        let stl = std_stl();
+        stl.serialize(StlFormat::Source, Some(&dir), "0.1.0", None)
+            .unwrap();
+        stl.serialize(StlFormat::Binary, Some(&dir), "0.1.0", None)
+            .unwrap();
+        #[cfg(feature = "armor")]
+        stl.serialize(StlFormat::Armored, Some(&dir), "0.1.0", None)
+            .unwrap();
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

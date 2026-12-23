@@ -176,3 +176,86 @@ fn dumb_ultra_complex() -> common::Result {
 
     Ok(())
 }
+
+#[test]
+fn dumb_unit_named_and_enum_variant_shapes() -> common::Result {
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+    use std::marker::PhantomData;
+
+    #[derive(Copy, Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB)]
+    struct UnitMarker;
+
+    assert_eq!(UnitMarker::strict_dumb(), UnitMarker);
+
+    #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+    struct NonDefaultToken;
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb)]
+    #[strict_type(lib = TEST_LIB)]
+    struct NamedAuto<'a, T, Raw, const N: usize> {
+        normal: T,
+        #[strict_type(dumb = [7u8; N])]
+        fixed: [u8; N],
+        #[strict_type(skip)]
+        deque: VecDeque<Raw>,
+        #[strict_type(skip)]
+        set: BTreeSet<Raw>,
+        #[strict_type(skip)]
+        map: BTreeMap<Raw, Raw>,
+        #[strict_type(skip)]
+        borrow: Option<&'a [u8]>,
+        phantom: PhantomData<Raw>,
+    }
+
+    let auto = NamedAuto::<'static, u16, NonDefaultToken, 4>::strict_dumb();
+    assert_eq!(auto.normal, 0);
+    assert_eq!(auto.fixed, [7u8; 4]);
+    assert!(auto.deque.is_empty());
+    assert!(auto.set.is_empty());
+    assert!(auto.map.is_empty());
+    assert_eq!(auto.borrow, None);
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, tags = order)]
+    enum TupleDumbEnum<T> {
+        First,
+        #[strict_type(dumb)]
+        Second(
+            T,
+            #[strict_type(dumb = 42)] u16,
+            #[strict_type(skip)] String,
+        ),
+    }
+
+    assert_eq!(
+        TupleDumbEnum::<u8>::strict_dumb(),
+        TupleDumbEnum::Second(0, 42, String::new())
+    );
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, tags = custom)]
+    enum StructDumbEnum<T> {
+        #[strict_type(tag = 0x01)]
+        Idle,
+        #[strict_type(tag = 0x02, dumb)]
+        Active {
+            val: T,
+            #[strict_type(dumb = 99)]
+            code: u16,
+            #[strict_type(skip)]
+            note: String,
+        },
+    }
+
+    assert_eq!(
+        StructDumbEnum::<u8>::strict_dumb(),
+        StructDumbEnum::Active {
+            val: 0,
+            code: 99,
+            note: String::new(),
+        }
+    );
+
+    Ok(())
+}
