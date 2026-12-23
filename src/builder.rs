@@ -31,8 +31,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::{NonZeroU8, NonZeroU16, NonZeroU32, NonZeroU64, NonZeroU128};
 
+#[cfg(feature = "heapless")]
+use amplify::ascii::HeaplessAscii;
 use amplify::ascii::{AsciiCharset, AsciiString};
 use amplify::confined::Confined;
+#[cfg(feature = "heapless")]
+use amplify::confined::heapless;
 use amplify::num::{i256, i512, i1024, u24, u40, u48, u56, u256, u512, u1024};
 use amplify::{Array, Wrapper};
 
@@ -803,5 +807,97 @@ impl<
             &V::strict_dumb(),
             Sizing::new(MIN_LEN as u64, MAX_LEN as u64),
         ))
+    }
+}
+
+#[cfg(feature = "heapless")]
+impl<
+    T: StrictType + StrictDumb,
+    const CAP: usize,
+    L: heapless::LenType,
+    const MIN_LEN: usize,
+    const MAX_LEN: usize,
+> StrictType for Confined<heapless::Vec<T, CAP, L>, MIN_LEN, MAX_LEN>
+{
+    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
+    fn strict_name() -> Option<TypeName> { None }
+
+    #[inline]
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
+        Ok(if T::IS_U8 {
+            writer.register_list(&Byte::strict_dumb(), sizing)
+        } else {
+            writer.register_list(&T::strict_dumb(), sizing)
+        })
+    }
+}
+
+#[cfg(feature = "heapless")]
+impl<T: StrictType + StrictDumb, const CAP: usize, const MIN_LEN: usize, const MAX_LEN: usize>
+    StrictType for Confined<heapless::Deque<T, CAP>, MIN_LEN, MAX_LEN>
+{
+    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
+    fn strict_name() -> Option<TypeName> { None }
+
+    #[inline]
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
+        Ok(if T::IS_U8 {
+            writer.register_list(&Byte::strict_dumb(), sizing)
+        } else {
+            writer.register_list(&T::strict_dumb(), sizing)
+        })
+    }
+}
+
+#[cfg(feature = "heapless")]
+impl<const CAP: usize, L: heapless::LenType, const MIN_LEN: usize, const MAX_LEN: usize> StrictType
+    for Confined<heapless::String<CAP, L>, MIN_LEN, MAX_LEN>
+{
+    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
+    fn strict_name() -> Option<TypeName> { None }
+
+    #[inline]
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        Ok(writer.register_unicode(Sizing::new(MIN_LEN as u64, MAX_LEN as u64)))
+    }
+}
+
+#[cfg(feature = "heapless")]
+impl<
+    const CAP: usize,
+    C: AsciiCharset + StrictType + StrictDumb,
+    Rest: AsciiCharset + StrictType + StrictDumb,
+    L: heapless::LenType,
+> StrictType for HeaplessAscii<CAP, C, Rest, L>
+{
+    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
+    fn strict_name() -> Option<TypeName> { None }
+
+    #[inline]
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        let sizing = Sizing::new(0, CAP as u64);
+        Ok(writer.register_ascii(&C::strict_dumb(), &Rest::strict_dumb(), sizing))
+    }
+}
+
+#[cfg(feature = "heapless")]
+impl<
+    const CAP: usize,
+    C: AsciiCharset + StrictType + StrictDumb,
+    Rest: AsciiCharset + StrictType + StrictDumb,
+    L: heapless::LenType,
+    const MIN_LEN: usize,
+    const MAX_LEN: usize,
+> StrictType for Confined<HeaplessAscii<CAP, C, Rest, L>, MIN_LEN, MAX_LEN>
+{
+    const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
+    fn strict_name() -> Option<TypeName> { None }
+
+    #[inline]
+    fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
+        let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
+        Ok(writer.register_ascii(&C::strict_dumb(), &Rest::strict_dumb(), sizing))
     }
 }

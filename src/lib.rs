@@ -82,8 +82,12 @@ pub use amplify::ascii::{
     AsciiChar, AsciiCharset, AsciiError, AsciiPrintable, AsciiStr, AsciiString, FromAsciiError,
     InvalidAsciiChar,
 };
+#[cfg(feature = "heapless")]
+pub use amplify::ascii::{HeaplessAscii, HeaplessAsciiError};
 pub use amplify::astr;
 pub use amplify::confined::{ConfinedAscii, ConfinedAsciiError, NonEmptyAscii};
+#[cfg(feature = "heapless")]
+pub use amplify::confined::{ConfinedHeaplessAscii, NonEmptyHeaplessAscii, heapless};
 pub use ast::{Cls, PrimitiveRef, SemId, Translate, Ty, TypeRef};
 pub use builder::{
     Byte, DefineEnum, DefineStruct, DefineTuple, DefineUnion, LIB_EMBEDDED, LIB_NAME_STD,

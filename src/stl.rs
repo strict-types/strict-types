@@ -28,10 +28,14 @@ pub use amplify::ascii::{
     AsciiCharset, AsciiError, AsciiPrintable, AsciiStr, AsciiString, Dec, DecDot, FromAsciiError,
     Hex, HexLower, HexUpper, InvalidAsciiChar,
 };
+#[cfg(feature = "heapless")]
+pub use amplify::ascii::{HeaplessAscii, HeaplessAsciiError};
 pub use amplify::confined::{
     ConfinedAscii, ConfinedAsciiError, LargeAscii, MediumAscii, NonEmptyAscii, SmallAscii,
     TinyAscii,
 };
+#[cfg(feature = "heapless")]
+pub use amplify::confined::{ConfinedHeaplessAscii, NonEmptyHeaplessAscii};
 use amplify::num::{u1, u2, u3, u4, u5, u6, u7};
 
 use crate::layout::MemoryLayout;
@@ -710,5 +714,54 @@ mod test {
         assert!(serde_json::from_str::<Variant>("\"a:1:2\"").is_err());
         assert!(serde_json::from_str::<Variant>("\"BadCaps:1\"").is_err());
         assert!(serde_json::from_str::<Variant>("\"ok:999\"").is_err());
+    }
+
+    #[cfg(feature = "heapless")]
+    #[test]
+    fn heapless_collections_and_ascii_transpile_and_roundtrip() {
+        use amplify::confined::{Confined, heapless};
+
+        #[derive(
+            Clone,
+            Eq,
+            PartialEq,
+            Debug,
+            StrictDumb,
+            StrictType,
+            StrictEncode,
+            StrictDecode
+        )]
+        #[strict_type(
+            lib = "TestHeapless",
+            dumb = Self {
+                bytes: Confined::default(),
+                text: Confined::default(),
+                ascii_opt: HeaplessAscii::new(),
+                ident_str: NonEmptyHeaplessAscii::try_from_str("Ab1").unwrap(),
+            },
+            crate
+        )]
+        struct HeaplessRecord {
+            bytes: Confined<heapless::Vec<u8, 16>, 0, 16>,
+            text: Confined<heapless::String<32>, 0, 32>,
+            ascii_opt: HeaplessAscii<8, HexLower, HexLower>,
+            ident_str: NonEmptyHeaplessAscii<16, AlphaUpper, AlphaNum>,
+        }
+
+        let std = std_stl();
+        let sym = LibBuilder::with("TestHeapless", [std.to_dependency_types()])
+            .transpile::<HeaplessRecord>()
+            .compile_symbols()
+            .unwrap();
+        let rec_ty = sym.types().get(&tn!("HeaplessRecord")).unwrap();
+        assert_eq!(
+            rec_ty.to_string(),
+            "bytes [Byte ^ ..0x10]\n                       , text [Unicode ^ ..0x20]\n            \
+             \x20          , asciiOpt [Std.HexLower ^ ..0x8]\n                       , identStr \
+             Std.AlphaUpper, [Std.AlphaNum ^ ..0xf]"
+        );
+
+        let rec = HeaplessRecord::strict_dumb();
+        test_object_encoding_roundtrip::<_, 1024>(&rec).unwrap();
     }
 }

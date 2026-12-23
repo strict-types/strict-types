@@ -13,8 +13,8 @@ rust-version = "1.100.0"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-amplify = { version = "5.0.0-beta.5", default-features = false }
-strict_encoding = { version = "3.0.0-beta.1", path = "../strict-encoding/rust", default-features = false }
+amplify = { version = "5.0.0-beta.6", default-features = false }
+strict_encoding = { version = "3.0.0-beta.2", path = "../strict-encoding/rust", default-features = false }
 
 [package]
 name = "strict_types"
@@ -74,19 +74,19 @@ toml = { version = "0.8.19", optional = true }
 
 [dev-dependencies]
 ciborium = "0.2.2"
-strict_encoding_test = { version = "3.0.0-beta.1", path = "../strict-encoding/rust/test_helpers" }
+strict_encoding_test = { version = "3.0.0-beta.2", path = "../strict-encoding/rust/test_helpers" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 getrandom = { version = "0.3", features = ["wasm_js"] }
-getrandom2 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 
 [features]
 default = ["vesper"] # For backwards compatiblity. Remove this on the next major version update.
-all = ["vesper", "armor", "stl", "serde"]
+all = ["vesper", "armor", "stl", "serde", "heapless"]
+heapless = ["amplify/heapless", "strict_encoding/heapless"]
 armor = ["dep:ascii-armor"]
 vesper = []
 stl = ["armor", "vesper"]
