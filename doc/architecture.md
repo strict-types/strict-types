@@ -82,9 +82,10 @@ Every scalar primitive in `strict_types` is represented by a single byte `Primit
 
 Although both `Byte` and `U8` occupy 1 byte on the wire, strict types distinguish raw octets from
 8-bit unsigned quantities:
-- `[u8; N]` and `Confined<Vec<u8>, MIN, MAX>` automatically register element type `Byte` (via the
-  internal `StrictType::IS_U8` flag), producing `[Byte ^ N]` (e.g., `SemId = [Byte ^ 32]`) and
-  `[Byte ^ min..max]` rather than arrays of arithmetic `U8` numbers.
+- `[u8; N]` and `Confined<Vec<u8>, MIN, MAX>` (and other array/list collections) automatically
+  register element type `Byte` (via `LibBuilder::register_array` and `LibBuilder::register_list`
+  normalizing `Primitive::U8` to `Primitive::BYTE`), producing `[Byte ^ N]` (e.g.,
+  `SemId = [Byte ^ 32]`) and `[Byte ^ min..max]` rather than arrays of arithmetic `U8` numbers.
 - `Byte` is explicitly **prohibited** as a `Map` key (`LibBuilder::register_map` panics if key is
   `Byte`), forcing map keys to carry explicit numeric (`u8` -> `U8`) or newtype semantics.
 

@@ -169,8 +169,6 @@ pub trait StrictType: Sized {
     /// Name of the strict library defining this type, or [`LIB_EMBEDDED`] (`"_"`) for anonymous
     /// built-in/collection types.
     const STRICT_LIB_NAME: &'static str;
-    #[doc(hidden)]
-    const IS_U8: bool = false;
     /// Returns the strict [`TypeName`] of this type, or `None` for anonymous embedded types (such
     /// as tuples, arrays, `Option<T>`, and confined collections).
     fn strict_name() -> Option<TypeName> {
@@ -182,7 +180,6 @@ pub trait StrictType: Sized {
 
 impl<T: StrictType> StrictType for &T {
     const STRICT_LIB_NAME: &'static str = T::STRICT_LIB_NAME;
-    const IS_U8: bool = T::IS_U8;
 
     #[inline]
     fn strict_name() -> Option<TypeName> { T::strict_name() }

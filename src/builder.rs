@@ -621,7 +621,6 @@ impl StrictTuple for Byte {
 
 impl StrictType for u8 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
-    const IS_U8: bool = true;
 
     #[inline]
     fn strict_name() -> Option<TypeName> { Some(tn!("U8")) }
@@ -817,11 +816,7 @@ impl<T: StrictType, const LEN: usize> StrictType for [T; LEN] {
             );
             LEN as u16
         };
-        Ok(if T::IS_U8 {
-            writer.register_array(&Byte::strict_dumb(), len_u16)
-        } else {
-            writer.register_array(&self[0], len_u16)
-        })
+        Ok(writer.register_array(&self[0], len_u16))
     }
 }
 
@@ -875,11 +870,7 @@ macro_rules! impl_confined_list {
             #[inline]
             fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
                 let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
-                Ok(if T::IS_U8 {
-                    writer.register_list(&Byte::strict_dumb(), sizing)
-                } else {
-                    writer.register_list(&T::strict_dumb(), sizing)
-                })
+                Ok(writer.register_list(&T::strict_dumb(), sizing))
             }
         }
     };
@@ -938,11 +929,7 @@ impl<
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
-        Ok(if T::IS_U8 {
-            writer.register_list(&Byte::strict_dumb(), sizing)
-        } else {
-            writer.register_list(&T::strict_dumb(), sizing)
-        })
+        Ok(writer.register_list(&T::strict_dumb(), sizing))
     }
 }
 
@@ -956,11 +943,7 @@ impl<T: StrictType + StrictDumb, const CAP: usize, const MIN_LEN: usize, const M
     #[inline]
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let sizing = Sizing::new(MIN_LEN as u64, MAX_LEN as u64);
-        Ok(if T::IS_U8 {
-            writer.register_list(&Byte::strict_dumb(), sizing)
-        } else {
-            writer.register_list(&T::strict_dumb(), sizing)
-        })
+        Ok(writer.register_list(&T::strict_dumb(), sizing))
     }
 }
 

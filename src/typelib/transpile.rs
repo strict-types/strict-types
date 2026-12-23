@@ -609,13 +609,13 @@ impl TypedWrite for LibBuilder {
 
     fn register_array(self, ty: &impl StrictType, len: u16) -> Self {
         let (me, r) = self.compile_type(ty);
-        let ty = Ty::Array(r, len);
+        let ty = Ty::Array(u8_to_byte(r), len);
         me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 
     fn register_list(self, ty: &impl StrictType, sizing: Sizing) -> Self {
         let (me, r) = self.compile_type(ty);
-        let ty = Ty::List(r, sizing);
+        let ty = Ty::List(u8_to_byte(r), sizing);
         me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
     }
 
@@ -636,6 +636,16 @@ impl TypedWrite for LibBuilder {
         let (me, v) = me.compile_type(ty);
         let ty = Ty::Map(k, v, sizing);
         me.report_compiled(libname!(LIB_EMBEDDED), None, ty)
+    }
+}
+
+fn u8_to_byte(r: TranspileRef) -> TranspileRef {
+    match r {
+        TranspileRef::Embedded(mut ty) if *ty == Ty::U8 => {
+            *ty = Ty::BYTE;
+            TranspileRef::Embedded(ty)
+        }
+        other => other,
     }
 }
 
@@ -828,6 +838,113 @@ mod test {
             Ty::UNIT,
         );
         assert!(b.extern_types.contains_key(&libname!("OtherLib")));
+    }
+
+    #[test]
+    fn u8_normalized_to_byte_only_in_arrays_and_lists() {
+        use alloc::collections::VecDeque;
+
+        use amplify::Array;
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "ByteNorm", crate)]
+        struct MyU8(u8);
+
+        #[derive(Default, StrictType)]
+        #[strict_type(lib = "ByteNorm", crate)]
+        struct ByteContainers {
+            scalar: u8,
+            arr_u8: [u8; 4],
+            arr_box_u8: [Box<u8>; 4],
+            arr_wrap: Array<u8, 4>,
+            arr_u16: [u16; 4],
+            arr_named: [MyU8; 4],
+            vec_u8: Confined<Vec<u8>, 0, 8>,
+            vec_box_u8: Confined<Vec<Box<u8>>, 0, 8>,
+            deq_u8: Confined<VecDeque<u8>, 0, 8>,
+            set_u8: Confined<BTreeSet<u8>, 0, 8>,
+            map_u8: Confined<BTreeMap<u8, u8>, 0, 8>,
+        }
+
+        let sym = LibBuilder::with("ByteNorm", None)
+            .transpile::<ByteContainers>()
+            .compile_symbols()
+            .unwrap();
+        let ty = sym.types().get(&tn!("ByteContainers")).unwrap();
+        let Ty::Struct(fields) = ty else {
+            panic!("expected struct");
+        };
+        let field_ty = |name: &'static str| fields.ty_by_name(&fname!(name)).unwrap().to_string();
+
+        assert_eq!(field_ty("scalar"), "U8");
+        assert_eq!(field_ty("arrU8"), "[Byte ^ 4]");
+        assert_eq!(field_ty("arrBoxU8"), "[Byte ^ 4]");
+        assert_eq!(field_ty("arrWrap"), "[Byte ^ 4]");
+        assert_eq!(field_ty("arrU16"), "[U16 ^ 4]");
+        assert_eq!(field_ty("arrNamed"), "[MyU8 ^ 4]");
+        assert_eq!(field_ty("vecU8"), "[Byte ^ ..0x8]");
+        assert_eq!(field_ty("vecBoxU8"), "[Byte ^ ..0x8]");
+        assert_eq!(field_ty("deqU8"), "[Byte ^ ..0x8]");
+        assert_eq!(field_ty("setU8"), "{U8 ^ ..0x8}");
+        assert_eq!(field_ty("mapU8"), "{U8 -> ^ ..0x8 U8}");
+
+        #[cfg(feature = "heapless")]
+        {
+            use amplify::confined::heapless;
+
+            #[derive(Default, StrictType)]
+            #[strict_type(lib = "ByteNormHeapless", crate)]
+            struct HeaplessBytes {
+                vec_u8: Confined<heapless::Vec<u8, 4>, 0, 4>,
+                deq_u8: Confined<heapless::Deque<u8, 4>, 0, 4>,
+                vec_u16: Confined<heapless::Vec<u16, 4>, 0, 4>,
+            }
+
+            let h_sym = LibBuilder::with("ByteNormHeapless", None)
+                .transpile::<HeaplessBytes>()
+                .compile_symbols()
+                .unwrap();
+            let Ty::Struct(h_fields) = h_sym.types().get(&tn!("HeaplessBytes")).unwrap() else {
+                panic!("expected struct");
+            };
+            assert_eq!(
+                h_fields.ty_by_name(&fname!("vecU8")).unwrap().to_string(),
+                "[Byte ^ ..0x4]"
+            );
+            assert_eq!(
+                h_fields.ty_by_name(&fname!("deqU8")).unwrap().to_string(),
+                "[Byte ^ ..0x4]"
+            );
+            assert_eq!(
+                h_fields.ty_by_name(&fname!("vecU16")).unwrap().to_string(),
+                "[U16 ^ ..0x4]"
+            );
+        }
+
+        let b = LibBuilder::with("ByteNorm", None).register_array(&0u8, 4);
+        assert_eq!(
+            b.last_compiled,
+            Some(TranspileRef::Embedded(Box::new(Ty::Array(
+                Ty::BYTE.into(),
+                4
+            ))))
+        );
+        let b = b.register_list(&0u8, Sizing::new(0, 8));
+        assert_eq!(
+            b.last_compiled,
+            Some(TranspileRef::Embedded(Box::new(Ty::List(
+                Ty::BYTE.into(),
+                Sizing::new(0, 8)
+            ))))
+        );
+        let b = b.register_array(&&0u8, 2);
+        assert_eq!(
+            b.last_compiled,
+            Some(TranspileRef::Embedded(Box::new(Ty::Array(
+                Ty::BYTE.into(),
+                2
+            ))))
+        );
     }
 
     #[test]
