@@ -23,15 +23,16 @@
 
 //! Checks strict values against provided strict type specification.
 
-use amplify::ascii::{AsciiError, AsciiStr};
+use amplify::ascii::{AsciiChar, AsciiError};
 use amplify::confined::{ConfinedAsciiError, NonEmptyOrdSet};
+use amplify::num::{i1024, u1024};
 use indexmap::IndexMap;
 
 use super::{Blob, StrictVal};
 use crate::ast::EnumVariants;
-use crate::typesys::{SymbolicSys, TypeFqn, TypeSymbol};
+use crate::typesys::{SymbolicSys, TypeFqn, TypeSymbol, UnknownType};
 use crate::value::{EnumTag, StrictNum};
-use crate::{FieldName, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName};
+use crate::{FieldName, NumCls, Primitive, SemId, Sizing, Ty, TypeRef, TypeSystem, VariantName};
 
 #[derive(Clone, Eq, PartialEq, Hash, Debug, From, Display)]
 #[display(inner)]
@@ -63,6 +64,13 @@ impl TypedVal {
 pub enum Error {
     /// unknown type `{0}`.
     TypeAbsent(TypeSpec),
+
+    #[display(inner)]
+    #[from]
+    UnknownType(UnknownType),
+
+    /// numeric value `{value}` is out of bounds for primitive `{prim}`.
+    ValueOutOfRange { prim: Primitive, value: StrictNum },
 
     /// collection `{0}` has size {1} which is out of type required bounds {2}.
     OutOfBounds(TypeSpec, usize, Sizing),
@@ -110,18 +118,140 @@ pub enum Error {
     InvalidOptional(StrictVal),
 }
 
-trait PrimitiveValue {
-    fn is_small_unsigned(&self) -> bool;
-    fn is_large_unsigned(&self) -> bool;
-    fn is_small_signed(&self) -> bool;
-    fn is_large_signed(&self) -> bool;
+pub(crate) fn check_char_enum_bytes(variants: &EnumVariants, s: &str) -> Result<(), AsciiError> {
+    for (pos, b) in s.bytes().enumerate() {
+        let ch = AsciiChar::try_from(b).map_err(|cause| AsciiError { pos, cause })?;
+        if !variants.has_tag(b) {
+            let cause = crate::stl::Alpha::try_from(ch)
+                .err()
+                .or_else(|| crate::stl::Dec::try_from(ch).err())
+                .expect("Alpha and Dec are disjoint charsets");
+            return Err(AsciiError { pos, cause });
+        }
+    }
+    Ok(())
 }
 
-impl PrimitiveValue for Primitive {
-    fn is_small_unsigned(&self) -> bool { self.into_code() <= 16 }
-    fn is_large_unsigned(&self) -> bool { self.into_code() > 16 && self.into_code() < 0x40 }
-    fn is_small_signed(&self) -> bool { self.into_code() >= 0x40 && self.into_code() <= 0x4f }
-    fn is_large_signed(&self) -> bool { self.into_code() > 0x4f && self.into_code() < 0x80 }
+pub(crate) fn typify_primitive(prim: Primitive, num: StrictNum) -> Result<StrictNum, Error> {
+    if prim == Primitive::UNIT || prim == Primitive::RESERVED || prim.is_float_reserved() {
+        return Err(Error::ValueOutOfRange { prim, value: num });
+    }
+    if prim == Primitive::BYTE {
+        return match num {
+            StrictNum::Uint(v) if v <= u8::MAX as u64 => Ok(StrictNum::Uint(v)),
+            StrictNum::Int(v) if (0..=u8::MAX as i64).contains(&v) => Ok(StrictNum::Uint(v as u64)),
+            other => Err(Error::ValueOutOfRange { prim, value: other }),
+        };
+    }
+
+    let info = prim.info();
+    let bytes = info.byte_size() as usize;
+    match info.ty {
+        NumCls::Unsigned | NumCls::NonZero => {
+            let non_zero = info.ty == NumCls::NonZero;
+            if bytes <= 8 {
+                let max = if bytes == 8 {
+                    u64::MAX
+                } else {
+                    (1u64 << (bytes * 8)) - 1
+                };
+                let v = match num {
+                    StrictNum::Uint(v) => v,
+                    StrictNum::Int(v) if v >= 0 => v as u64,
+                    StrictNum::BigUint(v) => {
+                        let le = v.to_le_bytes();
+                        if le[8..].iter().any(|b| *b != 0) {
+                            return Err(Error::ValueOutOfRange { prim, value: num });
+                        }
+                        u64::from_le_bytes(le[..8].try_into().expect("8 bytes"))
+                    }
+                    other => return Err(Error::ValueOutOfRange { prim, value: other }),
+                };
+                if v > max || (non_zero && v == 0) {
+                    return Err(Error::ValueOutOfRange { prim, value: num });
+                }
+                Ok(StrictNum::Uint(v))
+            } else if bytes <= 128 {
+                let v = match num {
+                    StrictNum::Uint(v) => u1024::from(v),
+                    StrictNum::Int(v) if v >= 0 => u1024::from(v as u64),
+                    StrictNum::BigUint(v) => v,
+                    other => return Err(Error::ValueOutOfRange { prim, value: other }),
+                };
+                let le = v.to_le_bytes();
+                if le[bytes..].iter().any(|b| *b != 0)
+                    || (non_zero && le[..bytes].iter().all(|b| *b == 0))
+                {
+                    return Err(Error::ValueOutOfRange { prim, value: num });
+                }
+                Ok(StrictNum::BigUint(v))
+            } else {
+                Err(Error::ValueOutOfRange { prim, value: num })
+            }
+        }
+        NumCls::Signed => {
+            if bytes <= 8 {
+                let bits = bytes * 8;
+                let (min, max) = if bits == 64 {
+                    (i64::MIN, i64::MAX)
+                } else {
+                    (-(1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1)
+                };
+                let v = match num {
+                    StrictNum::Int(v) => v,
+                    StrictNum::Uint(v) => {
+                        i64::try_from(v).map_err(|_| Error::ValueOutOfRange { prim, value: num })?
+                    }
+                    StrictNum::BigInt(v) => {
+                        let le = v.to_le_bytes();
+                        let sign_fill = if le[7] & 0x80 != 0 { 0xFF } else { 0x00 };
+                        if le[8..].iter().any(|b| *b != sign_fill) {
+                            return Err(Error::ValueOutOfRange { prim, value: num });
+                        }
+                        i64::from_le_bytes(le[..8].try_into().expect("8 bytes"))
+                    }
+                    other => return Err(Error::ValueOutOfRange { prim, value: other }),
+                };
+                if !(min..=max).contains(&v) {
+                    return Err(Error::ValueOutOfRange { prim, value: num });
+                }
+                Ok(StrictNum::Int(v))
+            } else if bytes <= 128 {
+                let v = match num {
+                    StrictNum::Int(v) => i1024::from(v),
+                    StrictNum::Uint(v) => i1024::from(v),
+                    StrictNum::BigInt(v) => v,
+                    StrictNum::BigUint(v) => {
+                        let le = v.to_le_bytes();
+                        if le[127] & 0x80 != 0 {
+                            return Err(Error::ValueOutOfRange { prim, value: num });
+                        }
+                        i1024::from_le_bytes(le)
+                    }
+                    other => return Err(Error::ValueOutOfRange { prim, value: other }),
+                };
+                let le = v.to_le_bytes();
+                let sign_fill = if le[bytes - 1] & 0x80 != 0 {
+                    0xFF
+                } else {
+                    0x00
+                };
+                if le[bytes..].iter().any(|b| *b != sign_fill) {
+                    return Err(Error::ValueOutOfRange { prim, value: num });
+                }
+                Ok(StrictNum::BigInt(v))
+            } else {
+                Err(Error::ValueOutOfRange { prim, value: num })
+            }
+        }
+        NumCls::Float => match (prim, num) {
+            (Primitive::F32, StrictNum::Float(f)) if (f.to_f64() as f32).is_finite() => {
+                Ok(StrictNum::Float(f))
+            }
+            (Primitive::F64, StrictNum::Float(f)) => Ok(StrictNum::Float(f)),
+            (_, other) => Err(Error::ValueOutOfRange { prim, value: other }),
+        },
+    }
 }
 
 impl SymbolicSys {
@@ -170,35 +300,13 @@ impl TypeSystem {
                 StrictVal::Unit
             }
 
-            (val @ StrictVal::Number(StrictNum::Uint(_)), Ty::Primitive(prim))
-                if prim.is_small_unsigned() =>
-            {
-                val
-            }
-            (StrictVal::Number(StrictNum::Uint(val)), Ty::Primitive(prim))
-                if prim.is_small_signed() && (val & 0x8000_0000_0000_0000) == 0 =>
-            {
-                StrictVal::Number(StrictNum::Int(val as i64))
-            }
-            (val @ StrictVal::Number(StrictNum::BigUint(_)), Ty::Primitive(prim))
-                if prim.is_large_unsigned() =>
-            {
-                val
-            }
-            (val @ StrictVal::Number(StrictNum::Int(_)), Ty::Primitive(prim))
-                if prim.is_small_signed() =>
-            {
-                val
-            }
-            (val @ StrictVal::Number(StrictNum::BigInt(_)), Ty::Primitive(prim))
-                if prim.is_large_signed() =>
-            {
-                val
+            (StrictVal::Number(num), Ty::Primitive(prim)) => {
+                StrictVal::Number(typify_primitive(*prim, num)?)
             }
 
             // Collection bounds check:
             (StrictVal::Bytes(s), Ty::Array(id, len))
-                if id.is_byte() && s.len() > *len as usize =>
+                if id.is_byte() && s.len() != *len as usize =>
             {
                 return Err(Error::OutOfBounds(
                     spec,
@@ -207,7 +315,16 @@ impl TypeSystem {
                 ));
             }
             (StrictVal::String(s), Ty::Array(id, len))
-                if id.is_unicode_char() && s.len() > *len as usize =>
+                if id.is_unicode_char() && s.chars().count() != *len as usize =>
+            {
+                return Err(Error::OutOfBounds(
+                    spec,
+                    s.chars().count(),
+                    Sizing::fixed(*len as u64),
+                ));
+            }
+            (StrictVal::String(s), Ty::Array(id, len))
+                if self.find(*id).is_some_and(Ty::is_char_enum) && s.len() != *len as usize =>
             {
                 return Err(Error::OutOfBounds(
                     spec,
@@ -215,14 +332,7 @@ impl TypeSystem {
                     Sizing::fixed(*len as u64),
                 ));
             }
-            (StrictVal::String(s), Ty::Array(_, len)) if s.len() > *len as usize => {
-                return Err(Error::OutOfBounds(
-                    spec,
-                    s.len(),
-                    Sizing::fixed(*len as u64),
-                ));
-            }
-            (StrictVal::List(s), Ty::Array(_, len)) if s.len() > *len as usize => {
+            (StrictVal::List(s), Ty::Array(_, len)) if s.len() != *len as usize => {
                 return Err(Error::OutOfBounds(
                     spec,
                     s.len(),
@@ -245,24 +355,58 @@ impl TypeSystem {
             }
 
             // Ascii or other sub-byte character
-            (StrictVal::String(s), Ty::Enum(en)) if s.len() == 1 && en.has_tag(s.as_bytes()[0]) => {
+            (StrictVal::String(s), Ty::Enum(en))
+                if ty.is_char_enum() && s.len() == 1 && en.has_tag(s.as_bytes()[0]) =>
+            {
                 StrictVal::String(s)
             }
             // Unicode character
             (StrictVal::String(s), ty @ Ty::UnicodeChar)
-                if ty.is_unicode_char() && s.len() == 1 =>
+                if ty.is_unicode_char() && s.chars().count() == 1 =>
             {
                 StrictVal::String(s)
             }
 
             (val @ StrictVal::Bytes(_), Ty::Array(id, _)) if id.is_byte() => val,
-            (StrictVal::String(s), Ty::Array(id, _)) if s.is_ascii() || id.is_unicode_char() => {
+            (StrictVal::String(s), Ty::Array(id, _)) if id.is_unicode_char() => {
                 StrictVal::String(s)
             }
-            (val @ StrictVal::List(_), Ty::Array(_, _)) => val,
+            (StrictVal::String(s), Ty::Array(id, _))
+                if self.find(*id).is_some_and(Ty::is_char_enum) =>
+            {
+                let Some(Ty::Enum(variants)) = self.find(*id) else {
+                    unreachable!()
+                };
+                check_char_enum_bytes(variants, &s)?;
+                StrictVal::String(s)
+            }
+            (StrictVal::List(s), Ty::Array(id, _)) => {
+                let mut new = Vec::with_capacity(s.len());
+                for item in s {
+                    let checked = self.typify(item, *id)?;
+                    new.push(checked.val);
+                }
+                StrictVal::List(new)
+            }
 
             // Confined ASCII string with distinct first-character charset
-            (StrictVal::String(s), Ty::Tuple(fields)) if s.is_ascii() && fields.len() == 2 => {
+            (StrictVal::String(s), Ty::Tuple(fields)) if self.is_rstring(fields)? => {
+                let (rest_id, sizing) =
+                    self.rstring_sizing(fields)?.expect("checked by is_rstring");
+                if !sizing.check(s.len()) {
+                    return Err(Error::OutOfBounds(spec, s.len(), sizing));
+                }
+                let Some(Ty::Enum(first_vars)) = self.find(fields[0]) else {
+                    unreachable!("checked by is_rstring")
+                };
+                let Some(Ty::Enum(rest_vars)) = self.find(rest_id) else {
+                    unreachable!("checked by is_rstring")
+                };
+                check_char_enum_bytes(first_vars, &s[..1])?;
+                check_char_enum_bytes(rest_vars, &s[1..]).map_err(|mut e| {
+                    e.pos += 1;
+                    e
+                })?;
                 StrictVal::String(s)
             }
 
@@ -272,8 +416,13 @@ impl TypeSystem {
             (StrictVal::String(s), Ty::List(id, _)) if id.is_byte() => {
                 StrictVal::Bytes(Blob(s.into_bytes()))
             }
-            (StrictVal::String(s), Ty::List(_, _)) if s.is_ascii() => {
-                AsciiStr::<crate::AsciiChar>::try_from_str(&s)?;
+            (StrictVal::String(s), Ty::List(id, _))
+                if self.find(*id).is_some_and(Ty::is_char_enum) =>
+            {
+                let Some(Ty::Enum(variants)) = self.find(*id) else {
+                    unreachable!()
+                };
+                check_char_enum_bytes(variants, &s)?;
                 StrictVal::String(s)
             }
             (StrictVal::List(s), Ty::List(id, _)) => {
@@ -392,20 +541,45 @@ impl TypeSystem {
                     let checked = self.typify(item, *field)?;
                     new.insert(fname, checked.val);
                 }
+                if new.len() != fields_req.len() {
+                    return Err(Error::FieldNumberMismatch {
+                        spec,
+                        expected: fields_req.len(),
+                        found: new.len(),
+                    });
+                }
                 StrictVal::Struct(new)
             }
             (StrictVal::Map(s), Ty::Struct(fields_req)) => {
-                let mut new = IndexMap::with_capacity(s.len());
+                let mut raw = IndexMap::with_capacity(s.len());
                 for (fname, item) in s.into_iter() {
-                    let StrictVal::String(fname) = fname else {
+                    let StrictVal::String(fname_str) = fname else {
                         return Err(Error::MapNotStructure);
                     };
-                    let fname = FieldName::try_from(fname)?;
-                    let Some(field) = fields_req.ty_by_name(&fname) else {
+                    let fname = FieldName::try_from(fname_str)?;
+                    if fields_req.ty_by_name(&fname).is_none() {
                         return Err(Error::ExtraField(fname));
-                    };
-                    let checked = self.typify(item, *field)?;
-                    new.insert(fname, checked.val);
+                    }
+                    if raw.contains_key(&fname) {
+                        return Err(Error::RepeatedKeyValue(
+                            spec,
+                            StrictVal::String(fname.to_string()),
+                        ));
+                    }
+                    raw.insert(fname, item);
+                }
+                if raw.len() != fields_req.len() {
+                    return Err(Error::FieldNumberMismatch {
+                        spec,
+                        expected: fields_req.len(),
+                        found: raw.len(),
+                    });
+                }
+                let mut new = IndexMap::with_capacity(fields_req.len());
+                for field in fields_req {
+                    let item = raw.swap_remove(&field.name).expect("length verified");
+                    let checked = self.typify(item, field.ty)?;
+                    new.insert(field.name.clone(), checked.val);
                 }
                 StrictVal::Struct(new)
             }

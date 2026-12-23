@@ -26,11 +26,11 @@ use std::io;
 use amplify::confined::{Confined, ConfinedBlob};
 use amplify::num::u24;
 
-use crate::typify::TypedVal;
+use crate::typify::{TypedVal, check_char_enum_bytes, typify_primitive};
 use crate::value::{EnumTag, StrictNum};
 use crate::{
     IoError, MaxLen, Primitive, SemId, SerializeError, Sizing, StrictEncode, StrictSerialize,
-    StrictType, StrictVal, Ty, TypeName, TypeSystem, TypedWrite, WriteRaw,
+    StrictType, StrictVal, Ty, TypeName, TypeRef, TypeSystem, TypedWrite, WriteRaw,
 };
 
 #[derive(Clone, Debug)]
@@ -103,8 +103,12 @@ impl TypeSystem {
         let ty = if sem_id == SemId::unit() {
             &Ty::UNIT
         } else {
-            self.find(sem_id)
-                .expect("typified with some other TypeSystem")
+            self.find(sem_id).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("type `{sem_id}` is absent from TypeSystem"),
+                )
+            })?
         };
         self.strict_write_ty(val, ty, writer)
     }
@@ -115,97 +119,211 @@ impl TypeSystem {
         ty: &Ty<SemId>,
         writer: &mut impl io::Write,
     ) -> Result<(), io::Error> {
+        let invalid = |msg: String| io::Error::new(io::ErrorKind::InvalidData, msg);
         match (val, ty) {
-            (StrictVal::Unit, Ty::Primitive(prim)) => {
-                debug_assert_eq!(*prim, Primitive::UNIT);
-                // Do nothing
-            }
-            (StrictVal::Number(StrictNum::Uint(num)), Ty::Primitive(prim)) => {
+            (StrictVal::Unit, Ty::Primitive(prim)) if *prim == Primitive::UNIT => {}
+            (StrictVal::Number(num), Ty::Primitive(prim)) => {
+                let checked = typify_primitive(*prim, *num).map_err(|e| invalid(e.to_string()))?;
                 let bytes_count = prim.byte_size() as usize;
-                let le_bytes = &num.to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-            }
-            (StrictVal::Number(StrictNum::BigUint(num)), Ty::Primitive(prim)) => {
-                let bytes_count = prim.byte_size() as usize;
-                let le_bytes = &num.to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-            }
-            (StrictVal::Number(StrictNum::Int(num)), Ty::Primitive(prim)) => {
-                let bytes_count = prim.byte_size() as usize;
-                let le_bytes = &num.to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-            }
-            (StrictVal::Number(StrictNum::BigInt(num)), Ty::Primitive(prim)) => {
-                let bytes_count = prim.byte_size() as usize;
-                let le_bytes = &num.to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
+                match checked {
+                    StrictNum::Uint(v) => {
+                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                    }
+                    StrictNum::BigUint(v) => {
+                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                    }
+                    StrictNum::Int(v) => {
+                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                    }
+                    StrictNum::BigInt(v) => {
+                        writer.write_all(&v.to_le_bytes()[..bytes_count])?;
+                    }
+                    StrictNum::Float(f) => match *prim {
+                        Primitive::F32 => {
+                            writer.write_all(&(f.to_f64() as f32).to_le_bytes())?;
+                        }
+                        Primitive::F64 => {
+                            writer.write_all(&f.to_f64().to_le_bytes())?;
+                        }
+                        other => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::Unsupported,
+                                format!("encoding {other} is not supported"),
+                            ));
+                        }
+                    },
+                }
             }
 
             (StrictVal::String(s), Ty::UnicodeChar) => {
-                debug_assert_eq!(s.chars().count(), 1);
+                if s.chars().count() != 1 {
+                    return Err(invalid(format!(
+                        "UnicodeChar requires exactly 1 scalar, got {}",
+                        s.chars().count()
+                    )));
+                }
                 writer.write_all(s.as_bytes())?;
             }
-            (StrictVal::Bytes(vec), Ty::Array(_, len)) => {
-                debug_assert_eq!(vec.len(), *len as usize);
+            (StrictVal::String(s), Ty::Enum(variants)) if ty.is_char_enum() => {
+                if s.len() != 1 || !variants.has_tag(s.as_bytes()[0]) {
+                    return Err(invalid(format!("invalid character `{s}` for char enum")));
+                }
+                writer.write_all(s.as_bytes())?;
+            }
+            (StrictVal::Bytes(vec), Ty::Array(id, len)) if id.is_byte() => {
+                if vec.len() != *len as usize {
+                    return Err(invalid(format!(
+                        "byte array length mismatch: expected {len}, got {}",
+                        vec.len()
+                    )));
+                }
                 writer.write_all(vec)?;
             }
-            (StrictVal::String(s), Ty::Array(_, len)) => {
-                debug_assert_eq!(s.len(), *len as usize);
+            (StrictVal::String(s), Ty::Array(id, len)) if id.is_unicode_char() => {
+                if s.chars().count() != *len as usize {
+                    return Err(invalid(format!(
+                        "unicode char array length mismatch: expected {len}, got {}",
+                        s.chars().count()
+                    )));
+                }
+                writer.write_all(s.as_bytes())?;
+            }
+            (StrictVal::String(s), Ty::Array(id, len)) => {
+                let Some(Ty::Enum(variants)) = self.find(*id) else {
+                    return Err(invalid(format!("string given for non-char array `{ty}`")));
+                };
+                if !Ty::<SemId>::Enum(variants.clone()).is_char_enum()
+                    || s.len() != *len as usize
+                    || check_char_enum_bytes(variants, s).is_err()
+                {
+                    return Err(invalid(format!(
+                        "invalid ASCII array value `{s}` for `{ty}`"
+                    )));
+                }
+                writer.write_all(s.as_bytes())?;
+            }
+            (StrictVal::List(list), Ty::Array(sem_id, len)) => {
+                if list.len() != *len as usize {
+                    return Err(invalid(format!(
+                        "array length mismatch: expected {len}, got {}",
+                        list.len()
+                    )));
+                }
+                for item in list {
+                    self.strict_write_val(item, *sem_id, writer)?;
+                }
+            }
+
+            (StrictVal::String(s), Ty::Tuple(fields))
+                if self
+                    .is_rstring(fields)
+                    .map_err(|e| invalid(e.to_string()))? =>
+            {
+                let (rest_id, sizing) = self
+                    .rstring_sizing(fields)
+                    .map_err(|e| invalid(e.to_string()))?
+                    .ok_or_else(|| invalid(s!("invalid rstring schema")))?;
+                if !sizing.check(s.len()) {
+                    return Err(invalid(format!(
+                        "restricted ASCII string length {} out of bounds {sizing}",
+                        s.len()
+                    )));
+                }
+                let Some(Ty::Enum(first_vars)) = self.find(fields[0]) else {
+                    return Err(invalid(s!("missing first rstring char enum")));
+                };
+                let Some(Ty::Enum(rest_vars)) = self.find(rest_id) else {
+                    return Err(invalid(s!("missing rest rstring char enum")));
+                };
+                check_char_enum_bytes(first_vars, &s[..1]).map_err(|e| invalid(e.to_string()))?;
+                check_char_enum_bytes(rest_vars, &s[1..]).map_err(|e| invalid(e.to_string()))?;
+                let bytes_count = sizing.byte_size();
+                let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
+                writer.write_all(le_bytes)?;
                 writer.write_all(s.as_bytes())?;
             }
 
             (StrictVal::Tuple(vals), Ty::Tuple(fields)) => {
-                debug_assert_eq!(vals.len(), fields.len());
+                if vals.len() != fields.len() {
+                    return Err(invalid(format!(
+                        "tuple field count mismatch: expected {}, got {}",
+                        fields.len(),
+                        vals.len()
+                    )));
+                }
                 for (val, sem_id) in vals.iter().zip(fields) {
                     self.strict_write_val(val, *sem_id, writer)?;
                 }
             }
             (StrictVal::Struct(vals), Ty::Struct(fields)) => {
-                debug_assert_eq!(vals.len(), fields.len());
+                if vals.len() != fields.len() {
+                    return Err(invalid(format!(
+                        "struct field count mismatch: expected {}, got {}",
+                        fields.len(),
+                        vals.len()
+                    )));
+                }
 
                 for field in fields {
                     let fname = &field.name;
                     let Some(item) = vals.get(fname) else {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!("missing field: {fname}"),
-                        ));
+                        return Err(invalid(format!("missing field: {fname}")));
                     };
                     self.strict_write_val(item, field.ty, writer)?;
                 }
             }
             (StrictVal::Enum(EnumTag::Ord(tag)), Ty::Enum(variants)) => {
-                debug_assert!(variants.has_tag(*tag));
+                if !variants.has_tag(*tag) {
+                    return Err(invalid(format!("unknown enum tag {tag}")));
+                }
                 writer.write_all(&[*tag])?;
             }
             (StrictVal::Enum(EnumTag::Name(tag)), Ty::Enum(variants)) => {
                 let tag = variants
                     .tag_by_name(tag)
-                    .expect("Type::System::typify guarantees");
+                    .ok_or_else(|| invalid(format!("unknown enum variant `{tag}`")))?;
                 writer.write_all(&[tag])?;
             }
             (StrictVal::Union(EnumTag::Ord(tag), val), Ty::Union(variants)) => {
                 let sem_id = variants
                     .ty_by_tag(*tag)
-                    .expect("Type::System::typify guarantees");
+                    .ok_or_else(|| invalid(format!("unknown union tag {tag}")))?;
                 writer.write_all(&[*tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
             (StrictVal::Union(EnumTag::Name(tag), val), Ty::Union(variants)) => {
                 let (variant, sem_id) = variants
                     .by_name(tag)
-                    .expect("Type::System::typify guarantees");
+                    .ok_or_else(|| invalid(format!("unknown union variant `{tag}`")))?;
                 writer.write_all(&[variant.tag])?;
                 self.strict_write_val(val, *sem_id, writer)?;
             }
 
-            (StrictVal::String(s), Ty::List(_, sizing)) => {
+            (StrictVal::String(s), Ty::List(id, sizing)) => {
+                if !sizing.check(s.len()) {
+                    return Err(invalid(format!(
+                        "string length {} out of bounds {sizing}",
+                        s.len()
+                    )));
+                }
+                if !id.is_unicode_char() && !id.is_byte() {
+                    let Some(Ty::Enum(variants)) = self.find(*id) else {
+                        return Err(invalid(format!("string given for non-string list `{ty}`")));
+                    };
+                    check_char_enum_bytes(variants, s).map_err(|e| invalid(e.to_string()))?;
+                }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
                 writer.write_all(s.as_bytes())?;
             }
-            (StrictVal::Bytes(s), Ty::List(_, sizing)) => {
+            (StrictVal::Bytes(s), Ty::List(id, sizing)) if id.is_byte() => {
+                if !sizing.check(s.len()) {
+                    return Err(invalid(format!(
+                        "byte string length {} out of bounds {sizing}",
+                        s.len()
+                    )));
+                }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
@@ -213,6 +331,12 @@ impl TypeSystem {
             }
             (StrictVal::List(list), Ty::List(sem_id, sizing))
             | (StrictVal::Set(list), Ty::Set(sem_id, sizing)) => {
+                if !sizing.check(list.len()) {
+                    return Err(invalid(format!(
+                        "collection length {} out of bounds {sizing}",
+                        list.len()
+                    )));
+                }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
@@ -221,6 +345,12 @@ impl TypeSystem {
                 }
             }
             (StrictVal::Map(list), Ty::Map(key_id, sem_id, sizing)) => {
+                if !sizing.check(list.len()) {
+                    return Err(invalid(format!(
+                        "map length {} out of bounds {sizing}",
+                        list.len()
+                    )));
+                }
                 let bytes_count = sizing.byte_size();
                 let le_bytes = &(list.len() as u64).to_le_bytes()[0..bytes_count];
                 writer.write_all(le_bytes)?;
@@ -230,21 +360,11 @@ impl TypeSystem {
                 }
             }
 
-            (StrictVal::String(s), Ty::Tuple(fields))
-                if s.is_ascii() && self.is_rstring(fields).expect("type absent") =>
-            {
-                let (_, sizing) = self
-                    .rstring_sizing(fields)
-                    .expect("type absent")
-                    .expect("checked above");
-                let bytes_count = sizing.byte_size();
-                debug_assert!(s.len() <= sizing.max as usize);
-                let le_bytes = &(s.len() as u64).to_le_bytes()[0..bytes_count];
-                writer.write_all(le_bytes)?;
-                writer.write_all(s.as_bytes())?;
+            (a, b) => {
+                return Err(invalid(format!(
+                    "value `{a}` does not match schema type `{b}`"
+                )));
             }
-
-            (a, b) => panic!("bug in business logic of type system. Details:\n{a:#?}\n{b:#?}"),
         }
 
         Ok(())

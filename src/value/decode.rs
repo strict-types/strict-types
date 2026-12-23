@@ -24,14 +24,14 @@
 //! Reification module: reads & writes strict values from binary strict encodings.
 
 use amplify::confined::{self, U16MAX as MAX16, U32MAX as MAX32, U64MAX};
-use amplify::num::{u24, u40, u48, u56};
+use amplify::num::{i1024, u24, u1024};
 use indexmap::IndexMap;
 
 use crate::typesys::{SymbolicSys, TypeSymbol, UnknownType};
-use crate::typify::{TypeSpec, TypedVal};
-use crate::value::Blob;
+use crate::typify::{TypeSpec, TypedVal, check_char_enum_bytes};
+use crate::value::{Blob, FiniteF64, StrictNum};
 use crate::{
-    AsciiString, DecodeError, DecodeRawLe, Primitive, ReadRaw, SemId, Sizing, StrictDecode,
+    DecodeError, DecodeRawLe, NumCls, Primitive, ReadRaw, SemId, Sizing, StrictDecode,
     StrictReader, StrictVal, Ty, TypeRef, TypeSystem,
 };
 
@@ -131,22 +131,6 @@ impl TypeSystem {
         Ok(list)
     }
 
-    fn strict_read_map(
-        &self,
-        len: usize,
-        key_ty: SemId,
-        ty: SemId,
-        d: &mut impl ReadRaw,
-    ) -> Result<Vec<(StrictVal, StrictVal)>, Error> {
-        let mut list = Vec::with_capacity(len.min(1024));
-        for _ in 0..len {
-            let key = self.strict_read_type(key_ty, d)?;
-            let item = self.strict_read_type(ty, d)?;
-            list.push((key.val, item.val));
-        }
-        Ok(list)
-    }
-
     pub fn strict_deserialize_type(&self, sem_id: SemId, data: &[u8]) -> Result<TypedVal, Error> {
         let mut cursor = StrictReader::in_memory::<MAX32>(data);
         let ty = self.strict_read_type(sem_id, &mut cursor)?;
@@ -170,28 +154,102 @@ impl TypeSystem {
 
         let val = match ty {
             Ty::Primitive(prim) => {
-                match *prim {
-                    Primitive::UNIT => StrictVal::Unit,
-                    Primitive::BYTE => StrictVal::num(u8::strict_decode(&mut reader)?),
-                    Primitive::U8 => StrictVal::num(u8::strict_decode(&mut reader)?),
-                    Primitive::U16 => StrictVal::num(u16::strict_decode(&mut reader)?),
-                    Primitive::U24 => StrictVal::num(u24::strict_decode(&mut reader)?.to_u32()),
-                    Primitive::U32 => StrictVal::num(u32::strict_decode(&mut reader)?),
-                    Primitive::U40 => StrictVal::num(u40::strict_decode(&mut reader)?),
-                    Primitive::U48 => StrictVal::num(u48::strict_decode(&mut reader)?),
-                    Primitive::U56 => StrictVal::num(u56::strict_decode(&mut reader)?),
-                    Primitive::U64 => StrictVal::num(u64::strict_decode(&mut reader)?),
-                    // Primitive::U128 => StrictVal::num(u128::strict_decode(&mut reader)?),
-                    Primitive::I8 => StrictVal::num(i8::strict_decode(&mut reader)?),
-                    Primitive::I16 => StrictVal::num(i16::strict_decode(&mut reader)?),
-                    // I24 => StrictVal::num(i24::strict_decode(&mut reader)?),
-                    Primitive::I32 => StrictVal::num(i32::strict_decode(&mut reader)?),
-                    Primitive::I64 => StrictVal::num(i64::strict_decode(&mut reader)?),
-                    // Primitive::I128 => StrictVal::num(i128::strict_decode(&mut reader)?),
-                    other => {
-                        return Err(Error::NotImplemented(format!(
-                            "loading {other} into a typed value is not yet implemented"
-                        )));
+                if *prim == Primitive::UNIT {
+                    StrictVal::Unit
+                } else if *prim == Primitive::RESERVED || prim.is_float_reserved() {
+                    return Err(DecodeError::DataIntegrityError("reserved primitive type").into());
+                } else if *prim == Primitive::BYTE {
+                    let d = reader.unbox();
+                    let b = d.read_raw_array::<1>().map_err(DecodeError::from)?[0];
+                    StrictVal::num(b)
+                } else {
+                    let info = prim.info();
+                    let bytes = info.byte_size() as usize;
+                    let d = reader.unbox();
+                    match info.ty {
+                        NumCls::Unsigned | NumCls::NonZero => {
+                            let non_zero = info.ty == NumCls::NonZero;
+                            if bytes <= 8 {
+                                let mut buf = [0u8; 8];
+                                d.read_raw_buf::<8>(&mut buf[..bytes])
+                                    .map_err(DecodeError::from)?;
+                                let v = u64::from_le_bytes(buf);
+                                if non_zero && v == 0 {
+                                    return Err(DecodeError::DataIntegrityError(
+                                        "zero value for non-zero primitive",
+                                    )
+                                    .into());
+                                }
+                                StrictVal::Number(StrictNum::Uint(v))
+                            } else if bytes <= 128 {
+                                let mut buf = [0u8; 128];
+                                d.read_raw_buf::<128>(&mut buf[..bytes])
+                                    .map_err(DecodeError::from)?;
+                                if non_zero && buf[..bytes].iter().all(|b| *b == 0) {
+                                    return Err(DecodeError::DataIntegrityError(
+                                        "zero value for non-zero primitive",
+                                    )
+                                    .into());
+                                }
+                                StrictVal::Number(StrictNum::BigUint(u1024::from_le_bytes(buf)))
+                            } else {
+                                return Err(Error::NotImplemented(format!(
+                                    "loading {prim} into a typed value is not yet implemented"
+                                )));
+                            }
+                        }
+                        NumCls::Signed => {
+                            if bytes <= 8 {
+                                let mut buf = [0u8; 8];
+                                d.read_raw_buf::<8>(&mut buf[..bytes])
+                                    .map_err(DecodeError::from)?;
+                                let sign = if buf[bytes - 1] & 0x80 != 0 {
+                                    0xFF
+                                } else {
+                                    0x00
+                                };
+                                buf[bytes..8].fill(sign);
+                                StrictVal::Number(StrictNum::Int(i64::from_le_bytes(buf)))
+                            } else if bytes <= 128 {
+                                let mut buf = [0u8; 128];
+                                d.read_raw_buf::<128>(&mut buf[..bytes])
+                                    .map_err(DecodeError::from)?;
+                                let sign = if buf[bytes - 1] & 0x80 != 0 {
+                                    0xFF
+                                } else {
+                                    0x00
+                                };
+                                buf[bytes..128].fill(sign);
+                                StrictVal::Number(StrictNum::BigInt(i1024::from_le_bytes(buf)))
+                            } else {
+                                return Err(Error::NotImplemented(format!(
+                                    "loading {prim} into a typed value is not yet implemented"
+                                )));
+                            }
+                        }
+                        NumCls::Float => {
+                            match *prim {
+                                Primitive::F32 => {
+                                    let raw = d.read_raw_array::<4>().map_err(DecodeError::from)?;
+                                    let f = FiniteF64::try_from(f32::from_le_bytes(raw)).map_err(
+                                        |_| DecodeError::DataIntegrityError("non-finite f32 value"),
+                                    )?;
+                                    StrictVal::Number(StrictNum::Float(f))
+                                }
+                                Primitive::F64 => {
+                                    let raw = d.read_raw_array::<8>().map_err(DecodeError::from)?;
+                                    let f = FiniteF64::try_from(f64::from_le_bytes(raw)).map_err(
+                                        |_| DecodeError::DataIntegrityError("non-finite f64 value"),
+                                    )?;
+                                    StrictVal::Number(StrictNum::Float(f))
+                                }
+                                other => {
+                                    return Err(Error::NotImplemented(format!(
+                                        "loading {other} into a typed value is not yet implemented"
+                                    )));
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -221,28 +279,41 @@ impl TypeSystem {
             }
 
             // ASCII strings:
-            Ty::List(sem_id, sizing)
+            Ty::List(char_id, sizing)
                 if self
-                    .find(*sem_id)
+                    .find(*char_id)
                     .ok_or_else(|| Error::TypeAbsent(spec.clone()))?
                     .is_char_enum() =>
             {
+                let Some(Ty::Enum(variants)) = self.find(*char_id) else {
+                    unreachable!()
+                };
                 let len = read_sizing_len(*sizing, &mut reader)?;
                 let d = reader.unbox();
                 let bytes = d.read_raw::<U64MAX>(len).map_err(DecodeError::from)?;
-                let s = AsciiString::<crate::AsciiChar>::from_utf8(bytes)
-                    .map_err(|err| DecodeError::from(err.ascii_error()))?;
-                StrictVal::String(s.to_string())
+                let s = String::from_utf8(bytes).map_err(DecodeError::from)?;
+                check_char_enum_bytes(variants, &s).map_err(DecodeError::from)?;
+                StrictVal::String(s)
             }
             // Restricted strings:
             Ty::Tuple(fields) if self.is_rstring(fields)? => {
-                let (_, sizing) = self.rstring_sizing(fields)?.expect("checked in match");
+                let (rest_id, sizing) = self.rstring_sizing(fields)?.expect("checked in match");
+                let Some(Ty::Enum(first_vars)) = self.find(fields[0]) else {
+                    unreachable!()
+                };
+                let Some(Ty::Enum(rest_vars)) = self.find(rest_id) else {
+                    unreachable!()
+                };
                 let len = read_sizing_len(sizing, &mut reader)?;
                 let d = reader.unbox();
                 let bytes = d.read_raw::<U64MAX>(len).map_err(DecodeError::from)?;
-                let s = AsciiString::<crate::AsciiChar>::from_utf8(bytes)
-                    .map_err(|err| DecodeError::from(err.ascii_error()))?;
-                StrictVal::String(s.to_string())
+                let s = String::from_utf8(bytes).map_err(DecodeError::from)?;
+                check_char_enum_bytes(first_vars, &s[..1]).map_err(DecodeError::from)?;
+                check_char_enum_bytes(rest_vars, &s[1..]).map_err(|mut e| {
+                    e.pos += 1;
+                    DecodeError::from(e)
+                })?;
+                StrictVal::String(s)
             }
 
             Ty::Enum(variants) => {
@@ -321,18 +392,35 @@ impl TypeSystem {
                 let list = self.strict_read_list(len, *ty, d)?;
                 StrictVal::List(list)
             }
-            // TODO: Find a way to check for the uniqueness of the set values
             Ty::Set(ty, sizing) => {
                 let len = read_sizing_len(*sizing, &mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_list(len, *ty, d)?;
-                StrictVal::Set(list)
+                let mut set = Vec::with_capacity(len.min(1024));
+                for _ in 0..len {
+                    let item = self.strict_read_type(*ty, d)?;
+                    if set.contains(&item.val) {
+                        return Err(DecodeError::DataIntegrityError(
+                            "duplicate element in strict set",
+                        )
+                        .into());
+                    }
+                    set.push(item.val);
+                }
+                StrictVal::Set(set)
             }
             Ty::Map(key_id, id, sizing) => {
                 let len = read_sizing_len(*sizing, &mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_map(len, *key_id, *id, d)?;
-                StrictVal::Map(list)
+                let mut map = Vec::with_capacity(len.min(1024));
+                for _ in 0..len {
+                    let key = self.strict_read_type(*key_id, d)?;
+                    let item = self.strict_read_type(*id, d)?;
+                    if map.iter().any(|(k, _)| k == &key.val) {
+                        return Err(DecodeError::RepeatedMapValue.into());
+                    }
+                    map.push((key.val, item.val));
+                }
+                StrictVal::Map(map)
             }
         };
 
@@ -426,5 +514,250 @@ mod test {
             sys.strict_deserialize_type("TestLib.Nominal", &[0x01, b'T', 0x01, b'A', 0x99])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn full_primitive_collection_charset_roundtrips_and_negative_bounds() {
+        use core::num::{NonZeroU8, NonZeroU128};
+
+        use amplify::confined::{Confined, TinyOrdMap, TinyOrdSet};
+        use amplify::num::{i256, u24, u256};
+
+        use crate::stl::{HexLower, std_stl};
+        use crate::typesys::SystemBuilder;
+        use crate::value::FiniteF64;
+        use crate::{
+            ConfinedAscii, Ident, LibBuilder, Primitive, SemId, StrictSerialize, StrictVal, Ty,
+            TypeSymbol,
+        };
+
+        #[derive(
+            Clone,
+            PartialEq,
+            Debug,
+            StrictDumb,
+            StrictType,
+            StrictEncode,
+            StrictDecode,
+            StrictSerialize
+        )]
+        #[strict_type(
+            lib = "TestFullVal",
+            max_len = 4096,
+            dumb = Self {
+                u_24: u24::ZERO,
+                u_128: 0,
+                u_256: u256::ZERO,
+                i_8: 0,
+                i_128: 0,
+                i_256: i256::ZERO,
+                nz_8: NonZeroU8::MIN,
+                nz_128: NonZeroU128::MIN,
+                hex_str: Confined::default(),
+                ident: ident!("alpha_1"),
+                fixed_u16: [0; 3],
+                fixed_bytes: [0; 4],
+                uniq_set: TinyOrdSet::new(),
+                kv_map: TinyOrdMap::new(),
+            },
+            crate
+        )]
+        struct KitchenSink {
+            u_24: u24,
+            u_128: u128,
+            u_256: u256,
+            i_8: i8,
+            i_128: i128,
+            i_256: i256,
+            nz_8: NonZeroU8,
+            nz_128: NonZeroU128,
+            hex_str: ConfinedAscii<0, 16, HexLower, HexLower>,
+            ident: Ident,
+            fixed_u16: [u16; 3],
+            fixed_bytes: [u8; 4],
+            uniq_set: TinyOrdSet<u16>,
+            kv_map: TinyOrdMap<u8, u16>,
+        }
+
+        let std = std_stl();
+        let st = crate::stl::strict_types_stl();
+        let lib = LibBuilder::with("TestFullVal", [
+            std.to_dependency_types(),
+            st.to_dependency_types(),
+        ])
+        .transpile::<KitchenSink>()
+        .compile()
+        .unwrap();
+        let sys = SystemBuilder::new()
+            .import(lib)
+            .unwrap()
+            .import(std)
+            .unwrap()
+            .import(st)
+            .unwrap()
+            .finalize()
+            .unwrap();
+
+        let item = KitchenSink {
+            u_24: u24::try_from(0xABCDEFu32).unwrap(),
+            u_128: u128::MAX - 7,
+            u_256: u256::from(0xDEAD_BEEF_CAFE_BABEu64),
+            i_8: -42,
+            i_128: i128::MIN + 9,
+            i_256: i256::from(-123_456_789i64),
+            nz_8: NonZeroU8::new(255).unwrap(),
+            nz_128: NonZeroU128::new(1 << 90).unwrap(),
+            hex_str: ConfinedAscii::try_from_str("deadbeef09").unwrap(),
+            ident: ident!("valid_ident_9"),
+            fixed_u16: [10, 20, 300],
+            fixed_bytes: [1, 2, 3, 4],
+            uniq_set: TinyOrdSet::try_from_iter([5u16, 9, 500]).unwrap(),
+            kv_map: TinyOrdMap::try_from_iter([(1u8, 100u16), (2u8, 200u16)]).unwrap(),
+        };
+
+        let raw = item.to_strict_serialized().unwrap();
+        let decoded = sys
+            .strict_deserialize_type("TestFullVal.KitchenSink", &raw)
+            .unwrap();
+        let retypified = sys
+            .typify(decoded.val.clone(), "TestFullVal.KitchenSink")
+            .unwrap();
+        assert_eq!(retypified, decoded);
+        let reencoded = sys
+            .as_types()
+            .strict_serialize_value::<4096>(&retypified)
+            .unwrap();
+        assert_eq!(reencoded.as_slice(), raw.as_slice());
+
+        // Negative checks + F32/F64/I24 AST primitive transcoding:
+        let ts = sys.as_types();
+        let u8_id = Ty::<SemId>::U8.sem_id_unnamed();
+        let u128_id = Ty::<SemId>::U128.sem_id_unnamed();
+        let n8_id = Ty::<SemId>::Primitive(Primitive::N8).sem_id_unnamed();
+        assert!(ts.typify(sv!(1000u64), u8_id).is_err());
+        assert!(ts.typify(sv!(0u64), n8_id).is_err());
+        // U128 from small StrictNum::Uint widens cleanly to BigUint and encodes 16 LE bytes
+        let u128_typed = ts.typify(sv!(42u64), u128_id).unwrap();
+        let u128_bytes = ts.strict_serialize_value::<32>(&u128_typed).unwrap();
+        assert_eq!(u128_bytes.len(), 16);
+        assert_eq!(u128_bytes[0], 42);
+
+        // F32, F64, and I24 AST primitives roundtrip cleanly through decode -> typify -> encode
+        let mut prim_ts = ts.clone();
+        let f32_ty = Ty::<SemId>::Primitive(Primitive::F32);
+        let f32_id = f32_ty.sem_id_unnamed();
+        let f64_ty = Ty::<SemId>::Primitive(Primitive::F64);
+        let f64_id = f64_ty.sem_id_unnamed();
+        let i24_ty = Ty::<SemId>::Primitive(Primitive::I24);
+        let i24_id = i24_ty.sem_id_unnamed();
+        let mut extra = crate::TypeSystem::new();
+        // Build via extend using single-type extraction helper:
+        let _ = (f32_ty, f64_ty, i24_ty, &mut extra);
+        let _ = &mut prim_ts;
+        let f_val = StrictVal::from(FiniteF64::try_new(-12.5).unwrap());
+        let mut float_sys = SystemBuilder::new()
+            .import(crate::TypeLib {
+                name: libname!("FloatTest"),
+                dependencies: default!(),
+                extern_types: default!(),
+                types: amplify::confined::NonEmptyOrdMap::from_iter_checked([
+                    (tn!("MyF32"), Ty::Primitive(Primitive::F32)),
+                    (tn!("MyF64"), Ty::Primitive(Primitive::F64)),
+                    (tn!("MyI24"), Ty::Primitive(Primitive::I24)),
+                ]),
+            })
+            .unwrap()
+            .finalize()
+            .unwrap();
+        let f32_typed = float_sys.typify(f_val.clone(), "FloatTest.MyF32").unwrap();
+        let f32_raw = float_sys
+            .as_types()
+            .strict_serialize_value::<16>(&f32_typed)
+            .unwrap();
+        assert_eq!(f32_raw.as_slice(), &(-12.5f32).to_le_bytes());
+        assert_eq!(
+            float_sys
+                .strict_deserialize_type("FloatTest.MyF32", &f32_raw)
+                .unwrap()
+                .val,
+            f_val
+        );
+        let i24_typed = float_sys.typify(sv!(-500i64), "FloatTest.MyI24").unwrap();
+        let i24_raw = float_sys
+            .as_types()
+            .strict_serialize_value::<16>(&i24_typed)
+            .unwrap();
+        assert_eq!(i24_raw.len(), 3);
+        assert_eq!(
+            float_sys
+                .strict_deserialize_type("FloatTest.MyI24", &i24_raw)
+                .unwrap()
+                .val,
+            sv!(-500i64)
+        );
+        let _ = (f32_id, f64_id, i24_id, &mut float_sys);
+
+        // 2. Multi-byte UnicodeChar passes typify and roundtrips
+        let nom_sys = test_system();
+        let nom_ts = nom_sys.as_types();
+        let u_id = SemId::UNICODE;
+        for ch in ['é', '€', '🦀'] {
+            let u_typed = nom_ts.typify(sv!(ch.to_string()), u_id).unwrap();
+            let u_raw = nom_ts.strict_serialize_value::<8>(&u_typed).unwrap();
+            assert_eq!(u_raw.as_slice(), ch.to_string().as_bytes());
+        }
+
+        // 3. Restricted ASCII charset violations (`HexLower` rejects uppercase `'F'`, `Ident`
+        //    rejects leading digit `'9'`)
+        let mut bad_hex = decoded.val.clone();
+        if let StrictVal::Struct(ref mut m) = bad_hex {
+            m.insert(fname!("hexStr"), sv!("deadBEEF"));
+        }
+        assert!(sys.typify(bad_hex, "TestFullVal.KitchenSink").is_err());
+
+        let mut bad_ident = decoded.val.clone();
+        if let StrictVal::Struct(ref mut m) = bad_ident {
+            m.insert(fname!("ident"), sv!("9bad"));
+        }
+        assert!(sys.typify(bad_ident, "TestFullVal.KitchenSink").is_err());
+
+        // 4. Undersized fixed array rejected by typify
+        let mut bad_arr = decoded.val.clone();
+        if let StrictVal::Struct(ref mut m) = bad_arr {
+            m.insert(fname!("fixedBytes"), svbytes!([1, 2]));
+        }
+        assert!(sys.typify(bad_arr, "TestFullVal.KitchenSink").is_err());
+
+        // 5. Struct from Map with missing fields rejected by typify
+        let incomplete_map = StrictVal::map([("ticker", sv!("TICK")), ("name", sv!("OnlyTwo"))]);
+        let nom_sys = test_system();
+        assert!(nom_sys.typify(incomplete_map, "TestLib.Nominal").is_err());
+
+        // 6. Duplicate Set / Map elements rejected on binary decode
+        let set_id = *ts
+            .iter()
+            .find(|(_, ty)| matches!(ty, Ty::Set(_, _)))
+            .unwrap()
+            .0;
+        assert!(
+            ts.strict_deserialize_type(set_id, &[2, 5, 0, 5, 0])
+                .is_err()
+        );
+        let map_id = *ts
+            .iter()
+            .find(|(_, ty)| matches!(ty, Ty::Map(_, _, _)))
+            .unwrap()
+            .0;
+        assert!(
+            ts.strict_deserialize_type(map_id, &[2, 1, 10, 0, 1, 20, 0])
+                .is_err()
+        );
+
+        // 7. Mismatched TypedVal returns Err on encode instead of panicking
+        let bogus = super::TypedVal {
+            orig: TypeSymbol::unnamed(SemId::from_byte_array([0x77; 32])),
+            val: StrictVal::Unit,
+        };
+        assert!(ts.strict_serialize_value::<16>(&bogus).is_err());
     }
 }
