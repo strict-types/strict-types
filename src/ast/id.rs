@@ -34,8 +34,8 @@ use crate::ast::ty::{Field, UnionVariants, UnnamedFields};
 use crate::ast::{EnumVariants, NamedFields, PrimitiveRef};
 use crate::typelib::LibSubref;
 use crate::{
-    Cls, CommitConsume, FieldName, LibName, STRICT_TYPES_LIB, Sizing, TranspileRef, Ty, TypeName,
-    TypeRef, Variant, VariantName,
+    Cls, CommitConsume, FieldName, LibName, STRICT_TYPES_LIB, Sizing, Ty, TypeName, TypeRef,
+    Variant, VariantName,
 };
 
 /// Semantic type id, which commits to the type memory layout, name and field/variant names.
@@ -94,8 +94,8 @@ impl PrimitiveRef for SemId {
     fn unicode_char() -> Self { Ty::<Self>::UNICODE.sem_id_unnamed() }
 }
 
-impl<Ref: TypeRef> Ty<Ref> {
-    fn sem_id_inner(&self, name: Option<&TypeName>) -> SemId {
+impl<Ref: TypeRef + SemCommit> Ty<Ref> {
+    pub(crate) fn sem_id_inner(&self, name: Option<&TypeName>) -> SemId {
         let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
         let mut hasher = sha2::Sha256::new();
         hasher.commit_consume(tag);
@@ -128,11 +128,6 @@ impl<Ref: LibSubref> Ty<Ref> {
         }
         self.sem_id_inner(None)
     }
-}
-
-// TODO: Make sure we do a right thing here - a valid sem id can be produced from the TranspileRef
-impl Ty<TranspileRef> {
-    pub fn sem_id_named(&self, name: &TypeName) -> SemId { self.sem_id_inner(Some(name)) }
 }
 
 pub trait SemCommit {
@@ -173,7 +168,7 @@ impl SemCommit for SemId {
     }
 }
 
-impl<Ref: TypeRef> SemCommit for Ty<Ref> {
+impl<Ref: TypeRef + SemCommit> SemCommit for Ty<Ref> {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
         self.cls().sem_commit(hasher);
         match self {
@@ -210,7 +205,7 @@ impl SemCommit for Cls {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) { hasher.commit_consume([*self as u8]); }
 }
 
-impl<Ref: TypeRef> SemCommit for Field<Ref> {
+impl<Ref: TypeRef + SemCommit> SemCommit for Field<Ref> {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
         self.name.sem_commit(hasher);
         self.ty.sem_commit(hasher);
@@ -225,7 +220,7 @@ impl SemCommit for EnumVariants {
     }
 }
 
-impl<Ref: TypeRef> SemCommit for UnionVariants<Ref> {
+impl<Ref: TypeRef + SemCommit> SemCommit for UnionVariants<Ref> {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
         for (variant, ty) in self {
             variant.sem_commit(hasher);
@@ -234,7 +229,7 @@ impl<Ref: TypeRef> SemCommit for UnionVariants<Ref> {
     }
 }
 
-impl<Ref: TypeRef> SemCommit for NamedFields<Ref> {
+impl<Ref: TypeRef + SemCommit> SemCommit for NamedFields<Ref> {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
         for field in self {
             field.sem_commit(hasher);
@@ -242,7 +237,7 @@ impl<Ref: TypeRef> SemCommit for NamedFields<Ref> {
     }
 }
 
-impl<Ref: TypeRef> SemCommit for UnnamedFields<Ref> {
+impl<Ref: TypeRef + SemCommit> SemCommit for UnnamedFields<Ref> {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) {
         for ty in self {
             ty.sem_commit(hasher);

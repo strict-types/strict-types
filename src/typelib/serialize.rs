@@ -128,10 +128,13 @@ impl Display for SymbolicLib {
             f.write_str("-- no dependencies\n")?;
         }
         writeln!(f)?;
+        let type_ids = self.type_ids();
         let width = f.width().unwrap_or(17);
         for (name, ty) in self.types() {
-            if !f.alternate() {
-                let mnemo = ty.sem_id_named(name).to_baid64_mnemonic();
+            if !f.alternate()
+                && let Some(sem_id) = type_ids.get(name)
+            {
+                let mnemo = sem_id.to_baid64_mnemonic();
                 writeln!(f, "@mnemonic({mnemo})")?;
             }
             write!(f, "data {name:width$} : ")?;

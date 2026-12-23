@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 
 use crate::ast::SemCommit;
 use crate::typelib::{ExternRef, InlineRef, InlineRef1, InlineRef2, TypeLib};
-use crate::{CommitConsume, Dependency, LibRef, STRICT_TYPES_LIB, SymbolRef, TranspileRef};
+use crate::{CommitConsume, Dependency, LibRef, STRICT_TYPES_LIB, SymbolRef};
 
 pub const LIB_ID_TAG: [u8; 32] = *b"urn:ubideco:strict-types:lib:v01";
 
@@ -95,16 +95,6 @@ impl SemCommit for TypeLib {
 
 impl SemCommit for Dependency {
     fn sem_commit(&self, hasher: &mut impl CommitConsume) { self.id.sem_commit(hasher); }
-}
-
-impl SemCommit for TranspileRef {
-    fn sem_commit(&self, hasher: &mut impl CommitConsume) {
-        match self {
-            TranspileRef::Embedded(ty) => ty.sem_commit(hasher),
-            TranspileRef::Named(name) => name.sem_commit(hasher),
-            TranspileRef::Extern(ext) => ext.sem_commit(hasher),
-        }
-    }
 }
 
 impl SemCommit for SymbolRef {

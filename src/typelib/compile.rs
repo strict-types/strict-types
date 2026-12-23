@@ -43,6 +43,9 @@ pub enum CompileError {
         within: Ty<TranspileRef>,
     },
 
+    /// cyclic type reference involving `{0}`
+    CyclicType(TypeName),
+
     /// return type indicating continue operation
     Continue,
 

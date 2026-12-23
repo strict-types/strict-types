@@ -31,9 +31,9 @@ use super::{LibBuilder, SymbolContext};
 use crate::ast::{PrimitiveRef, SEM_ID_TAG, SemCommit};
 use crate::typelib::{CompileError, ExternRef, NestedContext, SymbolError, TypeIndex, TypeMap};
 use crate::{
-    DecodeError, Dependency, IoError, LIB_EMBEDDED, LibName, LibRef, ReadRaw, STRICT_TYPES_LIB,
-    SemId, StrictDecode, StrictDumb, StrictEncode, Translate, Ty, TypeLib, TypeLibId, TypeName,
-    TypeRef, WriteRaw,
+    CommitConsume, DecodeError, Dependency, IoError, LIB_EMBEDDED, LibName, LibRef, ReadRaw,
+    STRICT_TYPES_LIB, SemId, StrictDecode, StrictDumb, StrictEncode, Translate, Ty, TypeLib,
+    TypeLibId, TypeName, TypeRef, WriteRaw,
 };
 
 pub type ExternTypes = TinyOrdMap<LibName, SmallOrdMap<SemId, TypeName>>;
@@ -240,19 +240,112 @@ impl StrictDumb for Box<Ty<TranspileRef>> {
 
 impl TranspileRef {
     pub fn unit() -> Self { Ty::UNIT.into() }
+}
 
-    pub fn id(&self) -> SemId {
-        if let TranspileRef::Extern(r) = self {
-            r.sem_id
-        } else {
-            let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
-            let mut hasher = sha2::Sha256::new();
-            hasher.update(tag);
-            hasher.update(tag);
-            self.sem_commit(&mut hasher);
-            SemId::from_byte_array(hasher.finalize())
+fn check_transpile_refs<F: Fn(&TypeName) -> bool>(
+    top_ty: &Ty<TranspileRef>,
+    cur: &Ty<TranspileRef>,
+    has_type: &F,
+) -> Result<(), (TypeName, Ty<TranspileRef>)> {
+    for (subty, _) in cur.type_refs() {
+        match subty {
+            TranspileRef::Named(name) if !has_type(name) => {
+                return Err((name.clone(), top_ty.clone()));
+            }
+            TranspileRef::Embedded(inner) => {
+                check_transpile_refs(top_ty, inner, has_type)?;
+            }
+            TranspileRef::Named(_) | TranspileRef::Extern(_) => {}
         }
     }
+    Ok(())
+}
+
+fn collect_named_deps<'a>(cur: &'a Ty<TranspileRef>, out: &mut Vec<&'a TypeName>) {
+    for (subty, _) in cur.type_refs() {
+        match subty {
+            TranspileRef::Named(name) => out.push(name),
+            TranspileRef::Embedded(inner) => collect_named_deps(inner, out),
+            TranspileRef::Extern(_) => {}
+        }
+    }
+}
+
+pub(crate) fn commit_transpile_ty(
+    ty: &Ty<TranspileRef>,
+    index: &TypeIndex,
+    hasher: &mut impl CommitConsume,
+) -> Option<()> {
+    ty.cls().sem_commit(hasher);
+    match ty {
+        Ty::Primitive(prim) => hasher.commit_consume([prim.into_code()]),
+        Ty::Enum(vars) => vars.sem_commit(hasher),
+        Ty::Union(fields) => {
+            for (variant, sub) in fields {
+                variant.sem_commit(hasher);
+                commit_transpile_ref(sub, index, hasher)?;
+            }
+        }
+        Ty::Tuple(fields) => {
+            for sub in fields {
+                commit_transpile_ref(sub, index, hasher)?;
+            }
+        }
+        Ty::Struct(fields) => {
+            for field in fields {
+                field.name.sem_commit(hasher);
+                commit_transpile_ref(&field.ty, index, hasher)?;
+            }
+        }
+        Ty::Array(sub, len) => {
+            commit_transpile_ref(sub, index, hasher)?;
+            hasher.commit_consume(len.to_le_bytes());
+        }
+        Ty::UnicodeChar => {}
+        Ty::List(sub, sizing) | Ty::Set(sub, sizing) => {
+            commit_transpile_ref(sub, index, hasher)?;
+            sizing.sem_commit(hasher);
+        }
+        Ty::Map(key, val, sizing) => {
+            commit_transpile_ref(key, index, hasher)?;
+            commit_transpile_ref(val, index, hasher)?;
+            sizing.sem_commit(hasher);
+        }
+    }
+    Some(())
+}
+
+fn commit_transpile_ref(
+    r: &TranspileRef,
+    index: &TypeIndex,
+    hasher: &mut impl CommitConsume,
+) -> Option<()> {
+    match r {
+        TranspileRef::Embedded(ty) => commit_transpile_ty(ty, index, hasher),
+        TranspileRef::Named(name) => {
+            let id = index.get(name)?;
+            id.sem_commit(hasher);
+            Some(())
+        }
+        TranspileRef::Extern(ext) => {
+            ext.sem_commit(hasher);
+            Some(())
+        }
+    }
+}
+
+pub(crate) fn transpile_ty_sem_id_named(
+    ty: &Ty<TranspileRef>,
+    name: &TypeName,
+    index: &TypeIndex,
+) -> Option<SemId> {
+    let tag = sha2::Sha256::new_with_prefix(SEM_ID_TAG).finalize();
+    let mut hasher = sha2::Sha256::new();
+    hasher.commit_consume(tag);
+    hasher.commit_consume(tag);
+    name.sem_commit(&mut hasher);
+    commit_transpile_ty(ty, index, &mut hasher)?;
+    Some(SemId::from_byte_array(hasher.finalize()))
 }
 
 impl TypeRef for TranspileRef {
@@ -338,16 +431,8 @@ impl LibBuilder {
         );
 
         for ty in types.values() {
-            for (subty, _) in ty.type_refs() {
-                if let TranspileRef::Named(name) = subty
-                    && !types.contains_key(name)
-                {
-                    return Err(TranspileError::UnknownType {
-                        unknown: name.clone(),
-                        within: ty.clone(),
-                    });
-                }
-            }
+            check_transpile_refs(ty, ty, &|n| types.contains_key(n))
+                .map_err(|(unknown, within)| TranspileError::UnknownType { unknown, within })?;
         }
 
         let mut used_dependencies = HashMap::<LibName, Dependency>::new();
@@ -410,45 +495,106 @@ impl LibBuilder {
 }
 
 impl SymbolicLib {
+    pub fn type_ids(&self) -> TypeIndex {
+        fn resolve_one(
+            name: &TypeName,
+            types: &NonEmptyOrdMap<TypeName, Ty<TranspileRef>>,
+            visiting: &mut BTreeSet<TypeName>,
+            index: &mut TypeIndex,
+        ) -> Option<SemId> {
+            if let Some(id) = index.get(name) {
+                return Some(*id);
+            }
+            let ty = types.get(name)?;
+            if !visiting.insert(name.clone()) {
+                return None;
+            }
+            let mut deps = Vec::new();
+            collect_named_deps(ty, &mut deps);
+            for dep in deps {
+                if resolve_one(dep, types, visiting, index).is_none() {
+                    visiting.remove(name);
+                    return None;
+                }
+            }
+            visiting.remove(name);
+            let id = transpile_ty_sem_id_named(ty, name, index)?;
+            index.insert(name.clone(), id);
+            Some(id)
+        }
+
+        let mut index = TypeIndex::new();
+        let mut visiting = BTreeSet::new();
+        for name in self.types.keys() {
+            let _ = resolve_one(name, &self.types, &mut visiting, &mut index);
+        }
+        index
+    }
+
     pub fn compile(self) -> Result<TypeLib, CompileError> {
+        #[allow(clippy::too_many_arguments)]
+        fn compile_one(
+            name: &TypeName,
+            old_types: &BTreeMap<TypeName, Ty<TranspileRef>>,
+            visiting: &mut BTreeSet<TypeName>,
+            index: &mut TypeIndex,
+            extern_types: &mut ExternTypes,
+            new_types: &mut BTreeMap<TypeName, Ty<LibRef>>,
+        ) -> Result<(), CompileError> {
+            if new_types.contains_key(name) {
+                return Ok(());
+            }
+            let ty = old_types
+                .get(name)
+                .expect("existence verified before recursion");
+            if !visiting.insert(name.clone()) {
+                return Err(CompileError::CyclicType(name.clone()));
+            }
+            let mut deps = Vec::new();
+            collect_named_deps(ty, &mut deps);
+            for dep in deps {
+                if !old_types.contains_key(dep) && !new_types.contains_key(dep) {
+                    return Err(CompileError::UnknownType {
+                        unknown: dep.clone(),
+                        within: ty.clone(),
+                    });
+                }
+                compile_one(dep, old_types, visiting, index, extern_types, new_types)?;
+            }
+            let mut ctx = NestedContext {
+                top_name: name.clone(),
+                index: core::mem::take(index),
+                extern_types: core::mem::take(extern_types),
+                stack: empty!(),
+            };
+            let res = ty.clone().translate(&mut ctx, &());
+            *index = ctx.index;
+            *extern_types = ctx.extern_types;
+            let compiled_ty: Ty<LibRef> = res?;
+            visiting.remove(name);
+            let id = compiled_ty.sem_id_named(name);
+            index.insert(name.clone(), id);
+            new_types.insert(name.clone(), compiled_ty);
+            Ok(())
+        }
+
         let name = self.name;
         let dependencies = self.dependencies;
         let mut extern_types = self.extern_types;
-        let mut old_types = self.types.release();
+        let old_types = self.types.release();
         let mut index = TypeIndex::new();
         let mut new_types = BTreeMap::<TypeName, Ty<LibRef>>::new();
-        let names = old_types.keys().cloned().collect::<BTreeSet<_>>();
+        let mut visiting = BTreeSet::<TypeName>::new();
 
-        while !old_types.is_empty() {
-            let mut found = false;
-            for name in &names {
-                let Some(ty) = old_types.get(name) else {
-                    continue;
-                };
-                let mut ctx = NestedContext {
-                    top_name: name.clone(),
-                    index,
-                    extern_types,
-                    stack: empty!(),
-                };
-                let ty: Ty<LibRef> = match ty.clone().translate(&mut ctx, &()) {
-                    Ok(ty) => ty,
-                    Err(CompileError::Continue) => {
-                        index = ctx.index;
-                        extern_types = ctx.extern_types;
-                        continue;
-                    }
-                    Err(err) => return Err(err),
-                };
-                index = ctx.index;
-                extern_types = ctx.extern_types;
-                found = true;
-                let id = ty.sem_id_named(name);
-                index.insert(name.clone(), id);
-                new_types.insert(name.clone(), ty);
-                old_types.remove(name);
-            }
-            debug_assert!(found, "incomplete type definition found in the library");
+        for ty_name in old_types.keys() {
+            compile_one(
+                ty_name,
+                &old_types,
+                &mut visiting,
+                &mut index,
+                &mut extern_types,
+                &mut new_types,
+            )?;
         }
 
         let mut used_dependencies = BTreeSet::<Dependency>::new();
@@ -511,5 +657,85 @@ impl TypeLib {
             extern_types,
             types,
         })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::stl::{std_stl, std_sym, strict_types_stl, strict_types_sym};
+
+    #[test]
+    fn symbolic_type_ids_match_compiled_typelib() {
+        for (sym, stl) in [
+            (std_sym(), std_stl()),
+            (strict_types_sym(), strict_types_stl()),
+        ] {
+            let sym_ids = sym.type_ids();
+            assert_eq!(sym_ids.len(), stl.types.len());
+            for (name, ty) in &stl.types {
+                assert_eq!(
+                    sym_ids.get(name),
+                    Some(&ty.sem_id_named(name)),
+                    "mismatched SemId for `{name}`"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reject_cyclic_and_nested_unknown_types_without_hanging() {
+        // Direct mutual cycle: A -> B -> A
+        let mut cycle_map = BTreeMap::new();
+        cycle_map.insert(
+            tn!("NodeA"),
+            Ty::tuple(fields!(TranspileRef::Named(tn!("NodeB")))),
+        );
+        cycle_map.insert(
+            tn!("NodeB"),
+            Ty::Array(
+                TranspileRef::Embedded(Box::new(Ty::tuple(fields!(TranspileRef::Named(tn!(
+                    "NodeA"
+                )))))),
+                2,
+            ),
+        );
+        let cyclic_sym = SymbolicLib::with(
+            libname!("CyclicLib"),
+            default!(),
+            default!(),
+            NonEmptyOrdMap::try_from(cycle_map).unwrap(),
+        );
+        assert!(cyclic_sym.type_ids().is_empty());
+        assert!(matches!(
+            cyclic_sym.compile(),
+            Err(CompileError::CyclicType(_))
+        ));
+
+        // Nested unknown type inside Embedded (e.g. [Ghost; 4] inside Holder)
+        let nested_unknown_ty = Ty::tuple(fields!(TranspileRef::Embedded(Box::new(Ty::Array(
+            TranspileRef::Named(tn!("Ghost")),
+            4,
+        )))));
+        let mut unknown_map = BTreeMap::new();
+        unknown_map.insert(tn!("Holder"), nested_unknown_ty.clone());
+        let unknown_sym = SymbolicLib::with(
+            libname!("BrokenLib"),
+            default!(),
+            default!(),
+            NonEmptyOrdMap::try_from(unknown_map).unwrap(),
+        );
+        assert!(matches!(
+            unknown_sym.compile(),
+            Err(CompileError::UnknownType { ref unknown, .. }) if unknown == &tn!("Ghost")
+        ));
+
+        // Also verify LibBuilder::compile_symbols catches nested Embedded unknown types
+        let mut builder = LibBuilder::with("BrokenLib", None);
+        builder.types.insert(tn!("Holder"), nested_unknown_ty);
+        assert!(matches!(
+            builder.compile_symbols(),
+            Err(TranspileError::UnknownType { ref unknown, .. }) if unknown == &tn!("Ghost")
+        ));
     }
 }

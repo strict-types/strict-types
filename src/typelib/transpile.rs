@@ -201,7 +201,12 @@ impl BuilderParent for LibBuilder {
                 self.last_compiled = Some(TranspileRef::Named(name))
             }
             (_, Some(name)) => {
-                let sem_id = ty.sem_id_named(&name);
+                let sem_id =
+                    super::symbolic::transpile_ty_sem_id_named(&ty, &name, &BTreeMap::new())
+                        .expect(
+                            "external type reported directly must not contain unresolved local \
+                             refs",
+                        );
                 self.extern_types
                     .entry(lib)
                     .or_default()

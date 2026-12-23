@@ -27,12 +27,13 @@ use std::fmt::{self, Display, Formatter};
 use amplify::confined::{NonEmptyOrdMap, TinyOrdSet};
 use baid64::DisplayBaid64;
 
+use crate::ast::SemCommit;
 use crate::typelib::ExternTypes;
 use crate::typelib::compile::CompileError;
 use crate::typelib::id::TypeLibId;
 use crate::{LibName, STRICT_TYPES_LIB, SemId, StrictDumb, Ty, TypeName, TypeRef};
 
-pub trait LibSubref: TypeRef {}
+pub trait LibSubref: TypeRef + SemCommit {}
 impl LibSubref for LibRef {}
 impl LibSubref for InlineRef {}
 impl LibSubref for InlineRef1 {}

@@ -28,7 +28,6 @@ use core::ops::Deref;
 use amplify::Wrapper;
 use amplify::confined::{self, Confined, NonEmptyOrdMap, NonEmptyOrdSet, NonEmptyVec};
 
-use super::id::SemCommit;
 use crate::ast::Iter;
 use crate::{
     FieldName, Primitive, STRICT_TYPES_LIB, Sizing, StrictDecode, StrictDumb, StrictEncode,
@@ -37,7 +36,7 @@ use crate::{
 
 /// Glue for constructing ASTs.
 pub trait TypeRef:
-    SemCommit + Clone + StrictType + StrictEncode + StrictDecode + StrictDumb + Eq + Debug + Sized
+    Clone + StrictType + StrictEncode + StrictDecode + StrictDumb + Eq + Debug + Sized
 {
     fn as_ty(&self) -> Option<&Ty<Self>> { None }
     fn type_refs(&self) -> Iter<'_, Self> { Iter::from(self) }

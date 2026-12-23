@@ -230,9 +230,27 @@ fn golden_stl_and_sta_parity() {
 
 #[test]
 fn symbolic_serialize_and_display_formatting() {
+    use baid64::DisplayBaid64;
+
     let sym = strict_types_sym();
+    let stl = strict_types_stl();
+    let dep_mnemo = stl
+        .types
+        .get(&tn!("Dependency"))
+        .unwrap()
+        .sem_id_named(&tn!("Dependency"))
+        .to_baid64_mnemonic();
     let default_str = format!("{sym}");
-    assert!(default_str.contains("@mnemonic(herman-chariot-madrid)\ndata Dependency        : "));
+    assert!(default_str.contains(&format!(
+        "@mnemonic({dep_mnemo})\ndata Dependency        : "
+    )));
+    for (name, ty) in &stl.types {
+        let mnemo = ty.sem_id_named(name).to_baid64_mnemonic();
+        assert!(
+            default_str.contains(&format!("@mnemonic({mnemo})\ndata {name:17} : ")),
+            "SymbolicLib mnemonic mismatch for {name}"
+        );
+    }
 
     let alt_str = format!("{sym:#}");
     assert!(!alt_str.contains("@mnemonic("));
