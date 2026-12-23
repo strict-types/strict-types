@@ -21,15 +21,157 @@
 // or implied. See the License for the specific language governing permissions and limitations under
 // the License.
 
+use std::collections::BTreeMap;
+
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::ToTokens;
-use syn::{Error, Index, Path, Result};
+use syn::ext::IdentExt as _;
+use syn::{Error, GenericParam, Index, LitStr, Path, Result};
 
 use crate::params::{
-    BoundMode, DataInner, EnumKind, ParsedFields, ParsedVariant, StrictDerive, VariantTags,
+    BoundMode, DataInner, EnumKind, NamedFieldInfo, ParsedFields, ParsedVariant, StrictDerive,
+    VariantTags,
 };
 
+fn validate_type_name_str(s: &str, span: Span) -> Result<()> {
+    if s.is_empty() || s.len() > 100 {
+        return Err(Error::new(
+            span,
+            format!("strict type name `{s}` length must be between 1 and 100 characters"),
+        ));
+    }
+    let bytes = s.as_bytes();
+    if !bytes[0].is_ascii_uppercase() {
+        return Err(Error::new(
+            span,
+            format!("strict type name `{s}` must start with an uppercase ASCII letter"),
+        ));
+    }
+    if !bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
+        return Err(Error::new(
+            span,
+            format!(
+                "strict type name `{s}` must contain only ASCII alphanumeric or `_` characters"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_member_name_str(s: &str, span: Span, kind: &str) -> Result<()> {
+    if s.is_empty() || s.len() > 100 {
+        return Err(Error::new(
+            span,
+            format!("strict {kind} name `{s}` length must be between 1 and 100 characters"),
+        ));
+    }
+    let bytes = s.as_bytes();
+    if !(bytes[0].is_ascii_lowercase() || bytes[0] == b'_') {
+        return Err(Error::new(
+            span,
+            format!("strict {kind} name `{s}` must start with a lowercase ASCII letter or `_`"),
+        ));
+    }
+    if !bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
+        return Err(Error::new(
+            span,
+            format!(
+                "strict {kind} name `{s}` must contain only ASCII alphanumeric or `_` characters"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_unique_named_fields(fields: &[&NamedFieldInfo], context: &str) -> Result<Vec<LitStr>> {
+    let mut names = Vec::with_capacity(fields.len());
+    let mut seen: BTreeMap<String, &Ident> = BTreeMap::new();
+    for f in fields {
+        let lit = f.attr.field_name(&f.name);
+        let val = lit.value();
+        validate_member_name_str(&val, lit.span(), "field")?;
+        if let Some(prev) = seen.insert(val.clone(), &f.name) {
+            return Err(Error::new(
+                lit.span(),
+                format!(
+                    "duplicate strict field name `{val}` in {context} (collides with field \
+                     `{prev}`)"
+                ),
+            ));
+        }
+        names.push(lit);
+    }
+    Ok(names)
+}
+
 impl StrictDerive {
+    fn emit_strict_name(&self, mode: BoundMode) -> Result<TokenStream2> {
+        let trait_crate = &self.conf.strict_crate;
+        if let Some(rename) = &self.conf.rename {
+            validate_type_name_str(&rename.value(), rename.span())?;
+            return Ok(quote! {
+                fn strict_name() -> ::core::option::Option<#trait_crate::TypeName> {
+                    ::core::option::Option::Some(
+                        const { #trait_crate::TypeName::from_static(#rename) }
+                    )
+                }
+            });
+        }
+
+        let base_name = self.name.unraw().to_string();
+        validate_type_name_str(&base_name, self.name.span())?;
+
+        let has_type_or_const = self
+            .generics
+            .params
+            .iter()
+            .any(|p| matches!(p, GenericParam::Type(_) | GenericParam::Const(_)));
+        if !has_type_or_const {
+            return Ok(quote! {
+                fn strict_name() -> ::core::option::Option<#trait_crate::TypeName> {
+                    ::core::option::Option::Some(
+                        const { #trait_crate::TypeName::from_static(#base_name) }
+                    )
+                }
+            });
+        }
+
+        let strict_params = self.strict_type_params(mode);
+        let mut steps = Vec::new();
+        for param in &self.generics.params {
+            match param {
+                GenericParam::Lifetime(_) => {}
+                GenericParam::Type(tp) => {
+                    let id = &tp.ident;
+                    if strict_params.contains(id) {
+                        steps.push(quote! { .push_strict::<#id>() });
+                    } else {
+                        steps.push(quote! { .push_raw::<#id>() });
+                    }
+                }
+                GenericParam::Const(cp) => {
+                    let id = &cp.ident;
+                    steps.push(quote! { .push_const(#id) });
+                }
+            }
+        }
+        Ok(quote! {
+            fn strict_name() -> ::core::option::Option<#trait_crate::TypeName> {
+                ::core::option::Option::Some(
+                    #trait_crate::TypeNameBuilder::new(#base_name)
+                        #( #steps )*
+                        .finish()
+                )
+            }
+        })
+    }
+
     pub fn derive_type(&self) -> Result<TokenStream2> {
         self.reject_unsupported("StrictType")?;
 
@@ -40,17 +182,6 @@ impl StrictDerive {
             .lib
             .as_ref()
             .expect("`lib` checked in StrictDerive::try_from");
-
-        let strict_name = match &self.conf.rename {
-            Some(rename) => quote! {
-                fn strict_name() -> ::core::option::Option<#trait_crate::TypeName> {
-                    ::core::option::Option::Some(
-                        const { #trait_crate::TypeName::from_static(#rename) }
-                    )
-                }
-            },
-            None => TokenStream2::new(),
-        };
 
         match &self.inner {
             DataInner::Struct(fields) => {
@@ -81,10 +212,10 @@ impl StrictDerive {
                         fields.validate_field_count(self.conf.span, "struct")?;
                         let non_skipped: Vec<_> =
                             named_fields.iter().filter(|f| !f.attr.skip).collect();
-                        let names = non_skipped
-                            .iter()
-                            .map(|f| f.attr.field_name(&f.name))
-                            .collect::<Vec<_>>();
+                        let names = validate_unique_named_fields(
+                            &non_skipped,
+                            &format!("struct `{type_name}`"),
+                        )?;
                         let fidents = non_skipped.iter().map(|f| &f.name);
                         let build_fn = quote! {
                             fn strict_build<W: #trait_crate::TypedWrite>(
@@ -137,6 +268,7 @@ impl StrictDerive {
                         (build_fn, tuple_impl)
                     }
                 };
+                let strict_name = self.emit_strict_name(type_mode)?;
                 let impl_type = self.impl_trait(quote!(StrictType), type_mode, quote! {
                     const STRICT_LIB_NAME: &'static str = #lib_name;
 
@@ -212,7 +344,9 @@ impl StrictDerive {
                     EnumKind::Primitive => BoundMode::None,
                     EnumKind::Associated => BoundMode::TypeUnion,
                 };
-                let sum_body = derive_sum_body(variants, tags)?;
+                let strict_name = self.emit_strict_name(sum_mode)?;
+                let (sum_body, repr_const_item, repr_const_inline) =
+                    derive_sum_body(type_name, self.generics.params.is_empty(), variants, tags)?;
                 let impl_sum = self.impl_trait(quote!(StrictSum), sum_mode, sum_body);
                 let (strict_build, impl_inner) = match kind {
                     EnumKind::Primitive => {
@@ -221,6 +355,7 @@ impl StrictDerive {
                                 &self,
                                 writer: W,
                             ) -> ::core::result::Result<W, #trait_crate::IoError> {
+                                #repr_const_inline
                                 writer.write_enum(*self)
                             }
                         };
@@ -234,7 +369,7 @@ impl StrictDerive {
                         )
                     }
                     EnumKind::Associated => {
-                        let build_fn = derive_union_build(variants, trait_crate)?;
+                        let build_fn = derive_union_build(type_name, variants, trait_crate)?;
                         (
                             build_fn,
                             self.impl_trait(
@@ -253,6 +388,7 @@ impl StrictDerive {
                 });
 
                 Ok(quote! {
+                    #repr_const_item
                     #impl_type
                     #impl_into_u8
                     #impl_try_from_u8
@@ -265,7 +401,11 @@ impl StrictDerive {
     }
 }
 
-fn derive_union_build(variants: &[ParsedVariant], trait_crate: &Path) -> Result<TokenStream2> {
+fn derive_union_build(
+    enum_name: &Ident,
+    variants: &[ParsedVariant],
+    trait_crate: &Path,
+) -> Result<TokenStream2> {
     let mut define_steps = Vec::with_capacity(variants.len());
     let mut write_arms = Vec::with_capacity(variants.len());
 
@@ -323,6 +463,11 @@ fn derive_union_build(variants: &[ParsedVariant], trait_crate: &Path) -> Result<
                 });
             }
             ParsedFields::Named(fields) => {
+                let non_skipped: Vec<_> = fields.iter().filter(|f| !f.attr.skip).collect();
+                let _ = validate_unique_named_fields(
+                    &non_skipped,
+                    &format!("variant `{enum_name}::{var_name}`"),
+                )?;
                 let mut field_tys = Vec::new();
                 let mut field_names = Vec::new();
                 let mut field_pats = Vec::new();
@@ -378,7 +523,12 @@ fn derive_union_build(variants: &[ParsedVariant], trait_crate: &Path) -> Result<
     })
 }
 
-fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<TokenStream2> {
+fn derive_sum_body(
+    enum_name: &Ident,
+    no_generics: bool,
+    variants: &[ParsedVariant],
+    tags: VariantTags,
+) -> Result<(TokenStream2, TokenStream2, TokenStream2)> {
     if variants.len() > 256 {
         return Err(Error::new(
             Span::call_site(),
@@ -389,6 +539,8 @@ fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<Toke
     let mut orders = Vec::with_capacity(variants.len());
     let mut idents = Vec::with_capacity(variants.len());
     let mut renames = Vec::with_capacity(variants.len());
+    let mut seen_names: BTreeMap<String, &Ident> = BTreeMap::new();
+    let mut seen_tags: [Option<&Ident>; 256] = [None; 256];
 
     for (index, variant) in variants.iter().enumerate() {
         let name = &variant.name;
@@ -401,10 +553,61 @@ fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<Toke
             }
         }
         let rename = variant.attr.variant_name(name);
+        let rename_val = rename.value();
+        validate_member_name_str(&rename_val, rename.span(), "variant")?;
+        if let Some(prev) = seen_names.insert(rename_val.clone(), name) {
+            return Err(Error::new(
+                rename.span(),
+                format!(
+                    "duplicate strict variant name `{rename_val}` in enum `{enum_name}` (collides \
+                     with variant `{prev}`)"
+                ),
+            ));
+        }
+
+        if tags == VariantTags::Repr && variant.attr.tag.is_some() {
+            return Err(Error::new_spanned(
+                name,
+                "variant `tag` attribute is not allowed on primitive enums with `tags = repr`; \
+                 specify enum discriminant `= ...` instead",
+            ));
+        }
+
         let tag = match (tags, &variant.attr.tag) {
-            (_, Some(tag)) => tag.to_token_stream(),
+            (_, Some(lit)) => {
+                let val = lit.base10_parse::<u8>().map_err(|_| {
+                    Error::new(
+                        lit.span(),
+                        format!("variant tag `{lit}` must be an integer in `0..=255`"),
+                    )
+                })?;
+                if let Some(prev) = seen_tags[val as usize] {
+                    return Err(Error::new(
+                        lit.span(),
+                        format!(
+                            "duplicate variant tag `{val}` for variant `{name}` (already used by \
+                             `{prev}`)"
+                        ),
+                    ));
+                }
+                seen_tags[val as usize] = Some(name);
+                lit.to_token_stream()
+            }
             (VariantTags::Repr, None) => quote! { Self::#name },
-            (VariantTags::Order, None) => quote! { #index },
+            (VariantTags::Order, None) => {
+                let val = index as u8;
+                if let Some(prev) = seen_tags[val as usize] {
+                    return Err(Error::new_spanned(
+                        name,
+                        format!(
+                            "duplicate variant tag `{val}` for variant `{name}` (already used by \
+                             `{prev}`)"
+                        ),
+                    ));
+                }
+                seen_tags[val as usize] = Some(name);
+                quote! { #index }
+            }
             (VariantTags::Custom, None) => {
                 return Err(Error::new_spanned(
                     name,
@@ -421,15 +624,145 @@ fn derive_sum_body(variants: &[ParsedVariant], tags: VariantTags) -> Result<Toke
         });
     }
 
-    Ok(quote! {
-        const ALL_VARIANTS: &'static [(u8, &'static str)] = &[
-            #( (#orders as u8, #renames) ),*
-        ];
-
-        fn variant_name(&self) -> &'static str {
-            match self {
-                #( Self::#idents => #renames, )*
-            }
+    let (repr_item, repr_inline) = if tags == VariantTags::Repr {
+        let len = variants.len();
+        let var_names: Vec<_> = variants.iter().map(|v| &v.name).collect();
+        if no_generics {
+            (
+                quote! {
+                    const _: () = {
+                        let raw: [u128; #len] = [ #( #enum_name::#var_names as u128 ),* ];
+                        let mut i = 0;
+                        while i < #len {
+                            ::core::assert!(
+                                raw[i] <= u8::MAX as u128,
+                                "enum variant discriminant exceeds u8 range (0..=255)"
+                            );
+                            let mut j = i + 1;
+                            while j < #len {
+                                ::core::assert!(raw[i] != raw[j], "duplicate u8 variant tag in strict enum");
+                                j += 1;
+                            }
+                            i += 1;
+                        }
+                    };
+                },
+                TokenStream2::new(),
+            )
+        } else {
+            (TokenStream2::new(), quote! {
+                const {
+                    let raw: [u128; #len] = [ #( Self::#var_names as u128 ),* ];
+                    let mut i = 0;
+                    while i < #len {
+                        ::core::assert!(
+                            raw[i] <= u8::MAX as u128,
+                            "enum variant discriminant exceeds u8 range (0..=255)"
+                        );
+                        let mut j = i + 1;
+                        while j < #len {
+                            ::core::assert!(raw[i] != raw[j], "duplicate u8 variant tag in strict enum");
+                            j += 1;
+                        }
+                        i += 1;
+                    }
+                }
+            })
         }
-    })
+    } else {
+        (TokenStream2::new(), TokenStream2::new())
+    };
+
+    Ok((
+        quote! {
+            const ALL_VARIANTS: &'static [(u8, &'static str)] = &[
+                #( (#orders as u8, #renames) ),*
+            ];
+
+            fn variant_name(&self) -> &'static str {
+                match self {
+                    #( Self::#idents => #renames ),*
+                }
+            }
+        },
+        repr_item,
+        repr_inline,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::{DeriveInput, parse_quote};
+
+    use super::*;
+
+    #[test]
+    fn reject_duplicate_camel_case_fields_and_variants_at_macro_time() {
+        let dup_struct: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct Bad {
+                foo_bar: u8,
+                #[allow(non_snake_case)]
+                fooBar: u16,
+            }
+        };
+        let err = StrictDerive::try_from(dup_struct)
+            .unwrap()
+            .derive_type()
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("duplicate strict field name `fooBar`")
+        );
+
+        let dup_variants: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum BadEnum {
+                FirstItem(u8),
+                #[strict_type(rename = "firstItem")]
+                SecondItem(u8),
+            }
+        };
+        let err = StrictDerive::try_from(dup_variants)
+            .unwrap()
+            .derive_type()
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("duplicate strict variant name `firstItem`")
+        );
+
+        let dup_tags: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test", tags = order)]
+            enum BadTags {
+                Alpha(u8),
+                #[strict_type(tag = 0)]
+                Beta(u8),
+            }
+        };
+        let err = StrictDerive::try_from(dup_tags)
+            .unwrap()
+            .derive_type()
+            .unwrap_err();
+        assert!(err.to_string().contains("duplicate variant tag `0`"));
+    }
+
+    #[test]
+    fn non_generic_strict_name_is_const_without_any_type_name() {
+        let input: DeriveInput = parse_quote! {
+            #[strict_type(lib = "Test")]
+            struct Plain<'a> {
+                val: u8,
+                #[strict_type(skip)]
+                r: Option<&'a u8>,
+            }
+        };
+        let tokens = StrictDerive::try_from(input)
+            .unwrap()
+            .derive_type()
+            .unwrap()
+            .to_string();
+        assert!(tokens.contains("from_static (\"Plain\")"), "{tokens}");
+        assert!(!tokens.contains("TypeNameBuilder"), "{tokens}");
+    }
 }

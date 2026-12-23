@@ -109,7 +109,8 @@ pub use typelib::{
 };
 pub use types::{
     StrictDumb, StrictEnum, StrictProduct, StrictStruct, StrictSum, StrictTuple, StrictType,
-    StrictUnion, TypeClass, TypeInfo, VariantError, type_name,
+    StrictUnion, TypeClass, TypeInfo, TypeNameBuilder, VariantError, sanitize_type_ident,
+    type_name,
 };
 pub use typesys::{SymbolicSys, SystemBuilder, TypeSymbol, TypeSysId, TypeSystem};
 #[cfg(feature = "armor")]

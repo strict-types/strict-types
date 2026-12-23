@@ -529,6 +529,15 @@ impl TypedWrite for LibBuilder {
         Ok(self.report_compiled(libname!(T::STRICT_LIB_NAME), T::strict_name(), Ty::UNIT))
     }
 
+    fn register_tuple(
+        self,
+        inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        let writer = StructWriter::unnamed(self, true);
+        let builder = StructBuilder::with(libname!(LIB_EMBEDDED), None, writer, false);
+        inner(builder)
+    }
+
     fn register_primitive(self, prim: Primitive) -> Self {
         let ty = Ty::Primitive(prim);
         self.report_compiled(libname!(LIB_EMBEDDED), None, ty)

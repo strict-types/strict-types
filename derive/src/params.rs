@@ -992,6 +992,48 @@ impl StrictDerive {
         generics
     }
 
+    pub fn strict_type_params(&self, mode: BoundMode) -> BTreeSet<Ident> {
+        let generics = self.prepare_generics(mode);
+        let mut bounded = BTreeSet::new();
+        let is_strict_bound = |bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, _>| {
+            bounds.iter().any(|b| match b {
+                syn::TypeParamBound::Trait(tb) => tb.path.segments.last().is_some_and(|seg| {
+                    matches!(
+                        seg.ident.to_string().as_str(),
+                        "StrictType"
+                            | "StrictProduct"
+                            | "StrictTuple"
+                            | "StrictStruct"
+                            | "StrictSum"
+                            | "StrictEnum"
+                            | "StrictUnion"
+                            | "TypeRef"
+                            | "LibSubref"
+                    )
+                }),
+                _ => false,
+            })
+        };
+        for tp in generics.type_params() {
+            if is_strict_bound(&tp.bounds) {
+                bounded.insert(tp.ident.clone());
+            }
+        }
+        if let Some(wc) = &generics.where_clause {
+            for pred in &wc.predicates {
+                if let syn::WherePredicate::Type(pt) = pred
+                    && let Type::Path(tp_path) = &pt.bounded_ty
+                    && tp_path.qself.is_none()
+                    && tp_path.path.segments.len() == 1
+                    && is_strict_bound(&pt.bounds)
+                {
+                    bounded.insert(tp_path.path.segments[0].ident.clone());
+                }
+            }
+        }
+        bounded
+    }
+
     pub fn impl_trait(
         &self,
         trait_name: TokenStream2,

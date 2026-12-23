@@ -87,6 +87,15 @@ pub trait TypedWrite: Sized {
 
     #[doc(hidden)]
     #[inline]
+    fn register_tuple(
+        self,
+        inner: impl FnOnce(Self::TupleWriter) -> Result<Self, IoError>,
+    ) -> Result<Self, IoError> {
+        Ok(self)
+    }
+
+    #[doc(hidden)]
+    #[inline]
     fn register_primitive(self, prim: Primitive) -> Self { self }
 
     #[doc(hidden)]
@@ -600,15 +609,29 @@ where T: StrictSum
     const ALL_VARIANTS: &'static [(u8, &'static str)] = T::ALL_VARIANTS;
     fn variant_name(&self) -> &'static str { self.as_ref().variant_name() }
 }
-impl<T> StrictProduct for Box<T> where T: Default + StrictProduct {}
-impl<T> StrictUnion for Box<T> where T: Default + StrictUnion {}
+impl<T> StrictProduct for Box<T>
+where
+    Self: StrictDumb,
+    T: StrictProduct,
+{
+}
+impl<T> StrictUnion for Box<T>
+where
+    Self: StrictDumb,
+    T: StrictUnion,
+{
+}
 impl<T> StrictTuple for Box<T>
-where T: Default + StrictTuple
+where
+    Self: StrictDumb,
+    T: StrictTuple,
 {
     const FIELD_COUNT: u8 = T::FIELD_COUNT;
 }
 impl<T> StrictStruct for Box<T>
-where T: Default + StrictStruct
+where
+    Self: StrictDumb,
+    T: StrictStruct,
 {
     const ALL_FIELDS: &'static [&'static str] = T::ALL_FIELDS;
 }
@@ -660,19 +683,24 @@ impl StrictType for () {
 
 macro_rules! impl_tuple {
     ($count:literal : $( $idx:tt => $ty:ident ),+ ) => {
-        impl<$( $ty: StrictType + Default ),+> StrictType for ( $( $ty, )+ ) {
+        impl<$( $ty: StrictType ),+> StrictType for ( $( $ty, )+ ) {
             const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
             fn strict_name() -> Option<TypeName> { None }
 
             #[inline]
             fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
-                writer.write_tuple::<Self>(|w| {
+                writer.register_tuple(|w| {
                     Ok(w $( .write_field(&self.$idx)? )+ .complete())
                 })
             }
         }
-        impl<$( $ty: StrictType + Default ),+> StrictProduct for ( $( $ty, )+ ) {}
-        impl<$( $ty: StrictType + Default ),+> StrictTuple for ( $( $ty, )+ ) {
+        impl<$( $ty: StrictType ),+> StrictProduct for ( $( $ty, )+ )
+        where Self: StrictDumb
+        {
+        }
+        impl<$( $ty: StrictType ),+> StrictTuple for ( $( $ty, )+ )
+        where Self: StrictDumb
+        {
             const FIELD_COUNT: u8 = $count;
         }
     };
@@ -691,7 +719,7 @@ impl_tuple!(10: 0 => A, 1 => B, 2 => C, 3 => D, 4 => E, 5 => F, 6 => G, 7 => H, 
 impl_tuple!(11: 0 => A, 1 => B, 2 => C, 3 => D, 4 => E, 5 => F, 6 => G, 7 => H, 8 => I, 9 => J, 10 => K);
 impl_tuple!(12: 0 => A, 1 => B, 2 => C, 3 => D, 4 => E, 5 => F, 6 => G, 7 => H, 8 => I, 9 => J, 10 => K, 11 => L);
 
-impl<T: StrictType + StrictDumb, const LEN: usize> StrictType for [T; LEN] {
+impl<T: StrictType, const LEN: usize> StrictType for [T; LEN] {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;
     fn strict_name() -> Option<TypeName> { None }
 
@@ -699,20 +727,20 @@ impl<T: StrictType + StrictDumb, const LEN: usize> StrictType for [T; LEN] {
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError> {
         let len_u16 = const {
             assert!(
-                LEN <= u16::MAX as usize,
-                "strict array length must not exceed u16::MAX"
+                LEN >= 1 && LEN <= u16::MAX as usize,
+                "strict array length must be in 1..=u16::MAX"
             );
             LEN as u16
         };
         Ok(if T::IS_U8 {
             writer.register_array(&Byte::strict_dumb(), len_u16)
         } else {
-            writer.register_array(&T::strict_dumb(), len_u16)
+            writer.register_array(&self[0], len_u16)
         })
     }
 }
 
-impl<T: StrictType + StrictDumb + Copy, const LEN: usize, const REVERSE_STR: bool> StrictType
+impl<T: StrictType + Copy, const LEN: usize, const REVERSE_STR: bool> StrictType
     for Array<T, LEN, REVERSE_STR>
 {
     const STRICT_LIB_NAME: &'static str = LIB_EMBEDDED;

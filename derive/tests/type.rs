@@ -540,3 +540,48 @@ fn reject_missing_external_strict_build_registration() {
 
     let _ = LibBuilder::with(TEST_LIB, None).transpile::<Holder>();
 }
+
+#[test]
+fn nonzero_dumb_non_default_tuples_and_deterministic_strict_names() {
+    use core::num::{NonZeroU8, NonZeroU16, NonZeroU32};
+
+    #[derive(Copy, Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, dumb = Self(1))]
+    struct NonDefaultId(u16);
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB)]
+    struct BorrowedView<'a> {
+        #[strict_type(dumb = NonZeroU32::MIN)]
+        id: NonZeroU32,
+        opt: Option<NonDefaultId>,
+        #[strict_type(dumb = [NonZeroU16::MIN; 2])]
+        arr: [NonZeroU16; 2],
+        #[strict_type(dumb = (NonZeroU8::MIN, NonDefaultId(1)))]
+        pair: (NonZeroU8, NonDefaultId),
+        #[strict_type(skip)]
+        borrow: Option<&'a [u8]>,
+    }
+
+    #[derive(Clone, PartialEq, Eq, Debug, StrictDumb, StrictType)]
+    #[strict_type(lib = TEST_LIB, dumb = Self([0; N]))]
+    struct FixedChunk<const N: usize>([u8; N]);
+
+    assert_eq!(BorrowedView::strict_name(), Some(tn!("BorrowedView")));
+    assert_eq!(FixedChunk::<16>::strict_name(), Some(tn!("FixedChunk16")));
+
+    let sym = LibBuilder::with(TEST_LIB, None)
+        .transpile::<BorrowedView<'static>>()
+        .transpile::<FixedChunk<16>>()
+        .compile_symbols()
+        .unwrap();
+    let bv = sym.types().get(&tn!("BorrowedView")).unwrap();
+    assert_eq!(
+        bv.to_string(),
+        "id N32\n                       , opt NonDefaultId?\n                       , arr [N16 ^ \
+         2]\n                       , pair N8, NonDefaultId"
+    );
+    let fc = sym.types().get(&tn!("FixedChunk16")).unwrap();
+    assert_eq!(fc.to_string(), "[Byte ^ 16]");
+    let _ = sym.compile().unwrap();
+}

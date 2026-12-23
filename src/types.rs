@@ -28,20 +28,91 @@ use core::any;
 use core::fmt::{Debug, Display};
 use core::marker::PhantomData;
 
-use crate::{IoError, LIB_EMBEDDED, LibName, Primitive, TypeName, TypedWrite, VariantName};
+use crate::{
+    IDENT_MAX_LEN, IoError, LIB_EMBEDDED, LibName, Primitive, TypeName, TypedWrite, VariantName,
+};
 
-pub fn type_name<T>() -> String {
-    let raw = any::type_name::<T>();
+pub fn sanitize_type_ident(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
-    for seg in raw.split([',', '<', '>', '(', ')', '&']) {
+    for seg in raw.split([',', '<', '>', '(', ')', '&', '[', ']', ';', '*', ' ']) {
         let seg = seg.trim();
-        if seg.is_empty() {
+        if seg.is_empty() || seg.starts_with('\'') {
             continue;
         }
         let ident = seg.rsplit_once("::").map(|(_, n)| n.trim()).unwrap_or(seg);
-        out.push_str(ident);
+        for ch in ident.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                out.push(ch);
+            }
+        }
     }
+    if out.is_empty() {
+        out.push('T');
+    } else if !out.as_bytes()[0].is_ascii_uppercase() {
+        if out.as_bytes()[0].is_ascii_lowercase() {
+            let upper = (out.as_bytes()[0].to_ascii_uppercase()) as char;
+            out.replace_range(0..1, &String::from(upper));
+        } else {
+            out.insert(0, 'T');
+        }
+    }
+    out.truncate(IDENT_MAX_LEN);
     out
+}
+
+pub fn type_name<T: ?Sized>() -> String {
+    let raw = any::type_name::<T>();
+    let mut out = String::with_capacity(raw.len());
+    for seg in raw.split([',', '<', '>', '(', ')', '&', '[', ']', ';', '*', ' ']) {
+        let seg = seg.trim();
+        if seg.is_empty() || seg.starts_with('\'') {
+            continue;
+        }
+        let ident = seg.rsplit_once("::").map(|(_, n)| n.trim()).unwrap_or(seg);
+        for ch in ident.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                out.push(ch);
+            }
+        }
+    }
+    out.truncate(IDENT_MAX_LEN);
+    out
+}
+
+#[doc(hidden)]
+pub struct TypeNameBuilder(String);
+
+impl TypeNameBuilder {
+    #[inline]
+    pub fn new(base: &'static str) -> Self { Self(String::from(base)) }
+
+    #[inline]
+    pub fn push_strict<T: StrictType>(mut self) -> Self {
+        match T::strict_name() {
+            Some(tn) => self.0.push_str(tn.as_str()),
+            None => self.0.push_str(&type_name::<T>()),
+        }
+        self
+    }
+
+    #[inline]
+    pub fn push_raw<T: ?Sized>(mut self) -> Self {
+        self.0.push_str(&type_name::<T>());
+        self
+    }
+
+    #[inline]
+    pub fn push_const<T: Display>(mut self, val: T) -> Self {
+        use core::fmt::Write as _;
+        let _ = write!(&mut self.0, "{val}");
+        self
+    }
+
+    #[inline]
+    pub fn finish(mut self) -> TypeName {
+        self.0.truncate(IDENT_MAX_LEN);
+        TypeName::try_from(self.0).expect("valid composed generic TypeName")
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Debug, Display, Error)]
@@ -68,7 +139,9 @@ pub trait StrictType: Sized {
     const STRICT_LIB_NAME: &'static str;
     #[doc(hidden)]
     const IS_U8: bool = false;
-    fn strict_name() -> Option<TypeName> { Some(tn!(type_name::<Self>())) }
+    fn strict_name() -> Option<TypeName> {
+        Some(tn!(sanitize_type_ident(any::type_name::<Self>())))
+    }
     fn strict_build<W: TypedWrite>(&self, writer: W) -> Result<W, IoError>;
 }
 
@@ -258,5 +331,9 @@ mod test {
     use super::*;
 
     #[test]
-    fn name_derivation() { assert_eq!(Option::<TinyVec<u8>>::strict_name(), None) }
+    fn name_derivation() {
+        assert_eq!(Option::<TinyVec<u8>>::strict_name(), None);
+        assert_eq!(type_name::<&'static [u8; 32]>(), "u832");
+        assert_eq!(sanitize_type_ident("&'a [u8; 32]"), "U832");
+    }
 }
