@@ -133,7 +133,7 @@ impl Display for Symbols {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SymbolicSys {
     pub(super) symbols: Symbols,
-    types: TypeSystem,
+    pub(super) types: TypeSystem,
 }
 
 impl SymbolicSys {

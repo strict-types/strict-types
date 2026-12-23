@@ -142,7 +142,7 @@ pub struct TypeTreeIter<'sys> {
     ty: Option<&'sys Ty<SemId>>,
     item: Option<ItemCase>,
     depth: u32,
-    path: Vec<(u32, ast::Iter<'sys, SemId>)>,
+    path: Vec<(u32, SemId, ast::Iter<'sys, SemId>)>,
     sys: &'sys SymbolicSys,
     nested: Vec<NestedCase>,
 }
@@ -154,14 +154,21 @@ impl Iterator for TypeTreeIter<'_> {
         if let Some(ty) = self.ty {
             let fqn = self.sys.symbols.lookup(self.sem_id);
             self.ty = None;
+            let is_cycle = self
+                .path
+                .iter()
+                .any(|(_, ancestor, _)| *ancestor == self.sem_id);
 
             let mut nested = vec![];
-            let mut dive = true;
-            let mut push = true;
+            let mut dive = !is_cycle;
+            let mut push = !is_cycle;
             let mut ret = true;
             let mut iter = ty.iter();
 
-            if ty.is_newtype() {
+            if is_cycle {
+                // Stop recursive expansion at repeated ancestor SemId to prevent infinite loops on
+                // untrusted cyclic TypeSystem graphs while still emitting the leaf TypeInfo node.
+            } else if ty.is_newtype() {
                 nested.push(NestedCase::NewType(fqn.cloned()));
                 dive = false;
                 ret = false;
@@ -210,7 +217,7 @@ impl Iterator for TypeTreeIter<'_> {
                 self.depth += 1;
             }
             if push {
-                self.path.push((self.depth, iter));
+                self.path.push((self.depth, self.sem_id, iter));
             }
             self.nested.extend(nested);
             if ret {
@@ -227,7 +234,7 @@ impl Iterator for TypeTreeIter<'_> {
             }
         }
         loop {
-            let (depth, iter) = self.path.last_mut()?;
+            let (depth, _, iter) = self.path.last_mut()?;
             self.depth = *depth;
             match iter.next() {
                 None => {
@@ -245,5 +252,61 @@ impl Iterator for TypeTreeIter<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::SystemBuilder;
+    use crate::stl::{std_stl, strict_types_stl};
+
+    #[test]
+    fn sparse_union_tags_tuple_fields_and_cycle_guard() {
+        let mut sys = SystemBuilder::new()
+            .import(strict_types_stl())
+            .unwrap()
+            .import(std_stl())
+            .unwrap()
+            .finalize()
+            .unwrap();
+        #[cfg(feature = "vesper")]
+        {
+            // Verify sparse union tags and unnamed tuple fields in Vesper layout
+            let item_case_tree = sys.type_tree("StrictTypes.ItemCase").unwrap();
+            let vesper = item_case_tree.to_layout().to_vesper().display().to_string();
+            assert!(vesper.contains("field arrayItem: Unit, tag 16"), "{vesper}");
+            assert!(vesper.contains("tuple namedField: tag 1"), "{vesper}");
+            assert!(vesper.contains("field _0: U8"), "{vesper}");
+            assert!(vesper.contains("ascii _1: alias FieldName"), "{vesper}");
+        }
+
+        // Inject a direct cycle into an untrusted SymbolicSys and verify TypeTreeIter terminates
+        let cyc_id = SemId::from_byte_array([0xEE; 32]);
+        let cyc_ty = Ty::struc(fields!("selfRef" => cyc_id));
+        sys.types.insert_unchecked(cyc_id, cyc_ty).unwrap();
+        let tree = TypeTree::new(cyc_id, &sys);
+        let items: Vec<_> = tree.iter().collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].depth, 0);
+        assert_eq!(items[1].depth, 1);
+        assert_eq!(
+            items[1].item,
+            Some(ItemCase::NamedField(0, fname!("selfRef")))
+        );
+
+        // Also check Ty::case_at directly on sparse union tags and multi-field tuples
+        let sparse_union = Ty::<SemId>::union(variants!(
+            "zero" => 0 => SemId::unit(),
+            "answer" => 42 => SemId::unit()
+        ));
+        assert_eq!(
+            sparse_union.case_at(1),
+            Some(ItemCase::UnionVariant(42, vname!("answer")))
+        );
+        let pair = Ty::<SemId>::tuple(fields!(SemId::unit(), SemId::unit()));
+        assert_eq!(pair.case_at(0), Some(ItemCase::UnnamedField(0)));
+        assert_eq!(pair.case_at(1), Some(ItemCase::UnnamedField(1)));
+        assert_eq!(pair.case_at(2), None);
     }
 }

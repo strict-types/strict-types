@@ -338,12 +338,13 @@ impl<Ref: TypeRef> Ty<Ref> {
     pub fn case_at(&self, pos: u8) -> Option<ItemCase> {
         match self {
             Ty::Union(fields) => fields
-                .name_by_pos(pos)
-                .map(|name| ItemCase::UnionVariant(pos, name.clone())),
+                .iter()
+                .nth(pos as usize)
+                .map(|(variant, _)| ItemCase::UnionVariant(variant.tag, variant.name.clone())),
             Ty::Struct(fields) => fields
                 .get(pos as usize)
                 .map(|field| ItemCase::NamedField(pos, field.name.clone())),
-            Ty::Tuple(fields) if fields.len_u8() == pos => Some(ItemCase::UnnamedField(pos)),
+            Ty::Tuple(fields) if pos < fields.len_u8() => Some(ItemCase::UnnamedField(pos)),
             Ty::Array(_, _) if pos == 0 => Some(ItemCase::ArrayItem),
             Ty::List(_, _) if pos == 0 => Some(ItemCase::ListItem),
             Ty::Set(_, _) if pos == 0 => Some(ItemCase::SetItem),

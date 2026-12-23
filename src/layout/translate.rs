@@ -49,7 +49,7 @@ impl TypeInfo {
             Some(ItemCase::UnnamedField(pos)) => {
                 if name.as_str() == "_" {
                     comment = fqn;
-                    ident!("{}", pos)
+                    ident!("_{}", pos)
                 } else {
                     name.into_ident()
                 }
@@ -142,8 +142,8 @@ impl TypeInfo {
                 attributes.push(Attr::EnumVariant(var.tag, var.name.to_ident()))
             }
         }
-        if let Some(ItemCase::UnionVariant(pos, _)) = item {
-            attributes.push(Attr::Tag(*pos));
+        if let Some(ItemCase::UnionVariant(tag, _)) = item {
+            attributes.push(Attr::Tag(*tag));
         }
 
         TypeVesper {
